@@ -24,7 +24,7 @@ export varying!,
     #globalmean_stepresponse_with_restoring,
     globalmean_impulseresponse,
     observe_impulseresponse,
-    stepresponse,  delta_response, impulseresponse
+    step_response,  delta_response, impulseresponse
 
 export datadir, plotsdir, srcdir
 #  read_stepresponse, 
@@ -86,171 +86,99 @@ function circulation_matrix_with_surface_forcing(TMIversion,
 end
 
 """
-    function vintagedistribution(t₀,tf,Δ,τ,tmodern=2022,interp="linear")
+    function step_response
 
-    percentage of water in the modern ocean
-    from a vintage defined by the calendar year interval
-    t₀ [cal yr CE] => tf [cal yr CE]
+calculate the response to "turning on" some region
+can compute some statistics on output by providing a function to f 
 
 # Arguments
-- `t₀`: Starting calendar year of vintage, e.g., 1450 CE
-- `tf`: final calendar year of vintage, e.g., 1850 CE
-- `Δ::Vector{Field}`: Step function response
-- `τ = Vector{Float64}`: time lags associated with step response
-- `tmodern=2022`: modern calendar year
-- `interp=linear`: or can be "spline"
-# Output
-- `g::Field`: 3D distribution of vintage contribution
+- TMIversion
+- τ: output times for saved variables
 
-# Warning
-- should be a way to make Δ argument more general (more types)
+# Optional
+- τ_mixed_layer: timescale for mixed-layer homogenization
+- τ_dirichlet: timescale for surface restoring force
+- τ_simulate: compute times for simulation
+- alg: algorithm for solving differential equation
+- region: sets important boundary condition
+- f: some function f(u, args) where u is a vector of all wet points
+- args: needed arguments for f
 """
-# top-level algorithm
-function vintage_distribution(TMIversion::String,
-    t₀,
-    tf;
-    τ=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
-    τdirichlet=0.05,
-    τmixedlayer=0.1,
-    tmodern=2025,
-    alg=:exponential)
+function step_response(TMIversion,
+    τ;
+    τ_mixed_layer=0.1,
+    τ_dirichlet=0.1,
+    τ_simulate=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
+    alg = :exponential,
+    eval_func = return_self,
+    region=:GLOBAL,
+    args = ())
+
+    b = TMI.surfaceregion(TMIversion, region)
 
     Ltot = circulation_matrix_with_surface_forcing(TMIversion,
-        τmixedlayer,
-        τdirichlet)
+        τ_mixed_layer,
+        τ_dirichlet)
 
-    if alg == :exponential
-        return globalmean_stepresponse_exponential(Ltot, τ, γ)
-    else
-        error("not implemented")
-    end
-end
-
-function vintage_distribution(t₀, tf, Δ, τ; tmodern=2025, interp="linear")
-
-    τ₀ = tmodern - t₀ # transfer starting cal year to equivalent lag
-    τf = tmodern - tf # end year
-
-    # get interpolation object
-    if interp == "linear"
-        itp = linear_interpolation(τ, Δ)
-    elseif interp == "spline"
-        println("warning: not implemented yet for type Field")
-        itp = interpolate(τ, Δ, FritschCarlsonMonotonicInterpolation())
+    if alg==:exponential && region==:GLOBAL
+        return  step_response_exponential(TMIversion,
+            Ltot,
+            B,
+            τ;
+            τ_simulate=τ_simulate,
+            eval_func = eval_func,
+            args = args)
     end
     
-    if isinf(t₀)
-        # we know that CDF(τ=Inf) = 1.
-        # return g = ones(Δ[1].γ) - interp_linear(τf)
-        return g = ones(Δ[1].γ) - itp(τf)
-    else
-        #return g = interp_linear(τ₀) - interp_linear(τf)
-        # println("mean last delta ", mean(last(Δ)))
-        # println("mean first delta ", mean(first(Δ)))
-        
-        # println("end ", mean(itp(τf)))
-        # println("begin ", mean(itp(τ₀)))
-        # println("end ", mean(itp(τf)))
-        # println("begin ", τ₀)
-        # println(τ)
-        # println("end ", τf)
-        return g = itp(τ₀) - itp(τf)
-    end
 end
 
-# default to vintages defined by GLOBAL sea surface
-function vintage_distribution(TMIversion,
-    γ::TMI.Grid,
+"""
+function step_response
+
+calculate the response to "turning on" some region
+can compute some statistics on output by providing a function to f 
+
+# Arguments
+- TMIversion
+- b: BoundaryCondition
+- γ
+- L
+- B: bound
+- τ: output times for saved variables
+- f: some function f(u) where u is a vector of all wet points 
+"""
+function step_response(TMIversion,
+    b,
+    γ,
     L,
     B,
-    t₀,
-    tf;
-    tmodern= 2025,
-    region = "GLOBAL")
+    τ;
+    alg = :exponential,
+    eval_func = return_self,
+    region=:GLOBAL,
+    args = ())
 
-    τ₀ = tmodern - t₀ # transfer starting cal year to equivalent lag
-    #τf = tmodern - tf # end year
-
-    b = TMI.surfaceregion(TMIversion,region)
-    #c₀ = B * vec(b)
-
-    # exponential ODE solver, so give default timestepping with good time grid.
-    # needs to start at zero with small time step
-    # insert t₀ in order
-    #τsimulate = vcat(0:0.1:10,11:10000)
-    τsimulate = vcat(0:0.01:1.0,1.01:0.1:10,11:4000)
-
-    # this code is explicitly made for exponential solver
-    println("tau simulate ",τsimulate)
-    Δ, τ = stepresponse(TMIversion,
+    
+    # if alg == :exponential
+    return  step_response(TMIversion,
         b,
         γ,
         L,
         B,
-        τsimulate,
-        alg=:exponential)
-    return vintage_distribution(t₀, tf, Δ, τ, tmodern = tmodern)
+        τ;
+        eval_func = eval_func,
+        args = args)
 end
 
-# Try to compute without using MATLAB file
-function vintagedistribution_qndf(TMIversion,γ::TMI.Grid,L,B,t₀,tf; tmodern= 2025)
-
-    τ₀ = tmodern - t₀ # transfer starting cal year to equivalent lag
-    τf = tmodern - tf # end year
-
-    #  Δτ = diff(τ)[1]
-
-    # vintages defined relative to GLOBAL surface
-    b = TMI.surfaceregion(TMIversion,"GLOBAL")
-    
-    #c₀ = zeros(γ) # preallocate initial condition Field
-    c₀ = B* vec(b)
-    f(du,u,p,t) = mul!(du, L, u) #avoid allocation
-    func = ODEFunction(f, jac_prototype = L) #jac_prototype for sparse array
-    tspan = (0.0,τ₀)
-    prob = ODEProblem(func, c₀, tspan) # Field type
-
-    # possible algs:
-    # QNDF, TRBDF2, FBDF, CVODE_BDF, lsoda, ImplicitEuler
-    u = solve(prob,QNDF(),saveat=(τf,τ₀))
-
-    g = zeros(γ)
-    g.tracer[wet(g)] = u[2] - u[1]
-
-    return g
-
-    # ### old version
-    
-    # # get interpolation object
-    # if interp == "linear"
-    #     itp = linear_interpolation(τ, Δ)
-    # elseif interp == "spline"
-    #     println("warning: not implemented yet for type Field")
-    #     itp = interpolate(τ, Δ, FritschCarlsonMonotonicInterpolation())
-    # end
-    
-    # if isinf(t₀)
-    #     # we know that CDF(τ=Inf) = 1.
-    #     # return g = ones(Δ[1].γ) - interp_linear(τf)
-    #     return g = ones(Δ[1].γ) - itp(τf)
-    # else
-    #     #return g = interp_linear(τ₀) - interp_linear(τf)
-    #     return g = itp(τ₀) - itp(τf)
-    # end
+function globalmean_stepresponse_exponential(TMIversion, region, γ, L, B, τ)
+    # region = "GLOBAL"
+    func = mean 
+    #c₀ = B * vec(b) 
+    return stepresponse_exponential(TMIversion, b, γ, L, B, τ, eval_func = func)
 end
 
-"""
-    function age_distribution
 
-    age distribution refers to distribution over lags, not space
-    sometimes called a transit time distribution
-"""
-function age_distribution(loc)
 
-    Δloc,τ = stepresponse(loc)
-    tg, g = delta_response(Δloc,τ)
-    return g
-end
 
 """
     function deltaresponse
@@ -272,37 +200,6 @@ function delta_response(Δ,τΔ)
     g = diff(Δhires)
         
     return tg, g
-end
-
-"""
-    function stepresponse
-
-    calculate the response to "turning on" some region
-    can compute some statistics on output by providing a function to f 
-
-    # Arguments
-    - TMIversion
-    - b: BoundaryCondition
-    - γ
-    - L
-    - B
-    - τ: evenly spaced vector
-    - f: some function f(u) where u is a vector of all wet points 
-"""
-function stepresponse(TMIversion, b, γ, L, B, τ; alg = :exponential, eval_func = return_self, args = ())
-    # if alg == :exponential
-        return  stepresponse(TMIversion,
-            b,
-            γ,
-            L,
-            B,
-            τ;
-            eval_func = eval_func,
-            args = args)
-    # else
-    #     return error("not implemented yet")
-    #     #globalmean_stepresponse_qndf(TMIversion,region,γ,L,B,τ)
-    # end
 end
 
 return_self(x) = x 
@@ -327,7 +224,6 @@ function constant_forcing!(du,u,p)
     du[p[3]] .= p[2][p[3]] # set overriding boundary condition at right location. 
     println("max(u) ",maximum(u))
 end
-include("global_mean.jl")
 
 #restored_forcing(u,p,t) = muladd(p[1],u,p[2])
 function restored_forcing(u,p,t)
@@ -361,44 +257,6 @@ end
 
 #     println("L1 aft ",p[1][1,:])
 # end
-
-"""
-    function stepresponse
-
-    calculate the response to "turning on" some region
-    can compute some statistics on output by providing a function to f 
-
-    # Arguments
-    - TMIversion
-    - b: BoundaryCondition
-    - γ
-    - L
-    - B
-    - τ: evenly spaced vector
-    - f: some function f(u) where u is a vector of all wet points 
-"""
-function stepresponse_exponential(L, τ; eval_func = return_self, args = ())
-  
-    !all(diff(τ) .> 0) && error("τ not monotonically increasing")
-    
-    τ2 = collect(τ)
-    !iszero(first(τ2)) && pushfirst!(τ2, zero(eltype(τ2)))
-
-    # initialize dye
-    c = ones(size(L,1)) # initial conditions
-    D = [1.0 .- eval_func(c,args...)]
-    
-    for i in eachindex(τ2)
-        if i > 1
-            Δt = τ2[i] - τ2[i-1]
-            c =  expv(Δt, L, c)
-            #println(" max tracer ",maximum(ctmp))
-            #println(" mean tracer ",mean(ctmp))
-            push!(D, 1.0 .- eval_func(c,args...))
-        end
-    end
-    return D, τ2
-end
 
 """
     function impulseresponse
@@ -487,7 +345,6 @@ function observe_impulseresponse(L, τi, τs, locs, γ; alg = :exponential)
     return impulseresponse(D, τd, τi)
 end
 
-end # module
 
 # function global_stepresponse_exponential(L, τ; eval_func = return_self, args = ())
   
@@ -557,3 +414,31 @@ end # module
     
 #     return Dmean
 # end
+
+
+# top-level algorithm
+function globalmean_stepresponse(TMIversion::String;
+                                 # region::String;
+                                 τ=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
+                                 τdirichlet=0.05,
+                                 τmixedlayer=0.1,
+                                 alg=:exponential)
+
+    Ltot = circulation_matrix_with_surface_forcing(TMIversion,
+        τmixedlayer,
+        τdirichlet)
+
+    if alg == :exponential
+        return globalmean_stepresponse_exponential(Ltot, τ, γ)
+    else
+        error("not implemented")
+    end
+end
+
+#include("global_mean.jl")
+include("ordinary_differential_equations.jl")
+include("exponential_utilities.jl")
+include("vintages.jl")
+include("age_distribution.jl")
+
+end # module
