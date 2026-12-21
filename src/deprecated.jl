@@ -1,5 +1,20 @@
 
 """
+    stability_check(sol_array, Csfc) 
+    checks stability of ODE output 
+# Arguments
+- `sol_array`: solution array 
+- `Csfc`: boundary condition 
+
+# Output
+- prints true or false 
+"""
+function stability_check(sol_array, Csfc) 
+    #stable = true ? NaNMath.maximum(sol_array) < NaNMath.maximum(Csfc) && NaNMath.minimum(sol_array) > NaNMath.minimum(Csfc) : false
+    println("stable: " *string(stable))
+end
+
+"""
      read surface layer
 """
 function readopt(filename,γ)
@@ -17,21 +32,6 @@ function readopt(filename,γ)
     theta_permuted = zeros((size(theta)[1], size(γ.wet)[1], size(γ.wet)[2], size(γ.wet)[3]))
     permutedims!(theta_permuted, theta, [1,4,3,2])
     return time, theta_permuted 
-end
-
-"""
-    stability_check(sol_array, Csfc) 
-    checks stability of ODE output 
-# Arguments
-- `sol_array`: solution array 
-- `Csfc`: boundary condition 
-
-# Output
-- prints true or false 
-"""
-function stability_check(sol_array, Csfc) 
-    #stable = true ? NaNMath.maximum(sol_array) < NaNMath.maximum(Csfc) && NaNMath.minimum(sol_array) > NaNMath.minimum(Csfc) : false
-    println("stable: " *string(stable))
 end
 
 """
