@@ -12,7 +12,9 @@ using Statistics
 using ExponentialUtilities
 #using SparseConnectivityTracer, ADTypes
 
-export readopt, ces_ncwrite, varying!,
+# export readopt, ces_ncwrite,
+
+export varying!,
     setupODE, setupODE_nojac, s_array,
     vintagedistribution, agedistribution,
     EvolvingField,
@@ -66,26 +68,6 @@ plotsdir(args...) = joinpath(plotsdir(), args...)
 
 srcdir() = joinpath(pkgdir(),"src")
 srcdir(args...) = joinpath(srcdir(), args...)
-
-"""
-     read surface layer
-"""
-function readopt(filename,γ)
-    nc = NCDataset(filename)
-#    lat = nc["latitude"][:]
-#    lon = nc["longitude"][:]
-    time = nc["year"][:]
-#    depth = nc["depth"][:]
-    theta = nc["theta"][:, :, :, :]
-
-    #flip to time descending order
-    reverse!(time)
-    time = convert(Vector{Int}, time)
-    reverse!(theta, dims = 1)
-    theta_permuted = zeros((size(theta)[1], size(γ.wet)[1], size(γ.wet)[2], size(γ.wet)[3]))
-    permutedims!(theta_permuted, theta, [1,4,3,2])
-    return time, theta_permuted 
-end
 
 """
     function varying!(du, u, p, t)
@@ -316,22 +298,28 @@ function vintagedistribution(t₀, tf, Δ, τ; tmodern=2025, interp="linear")
         return g = ones(Δ[1].γ) - itp(τf)
     else
         #return g = interp_linear(τ₀) - interp_linear(τf)
-        println("mean last delta ", mean(last(Δ)))
-        println("mean first delta ", mean(first(Δ)))
+        # println("mean last delta ", mean(last(Δ)))
+        # println("mean first delta ", mean(first(Δ)))
         
-        println("end ", mean(itp(τf)))
-        println("begin ", mean(itp(τ₀)))
-        println("end ", mean(itp(τf)))
-        println("begin ", τ₀)
-        println(τ)
-        println("end ", τf)
+        # println("end ", mean(itp(τf)))
+        # println("begin ", mean(itp(τ₀)))
+        # println("end ", mean(itp(τf)))
+        # println("begin ", τ₀)
+        # println(τ)
+        # println("end ", τf)
         return g = itp(τ₀) - itp(τf)
     end
 end
 
 # default to vintages defined by GLOBAL sea surface
-function vintagedistribution(TMIversion, γ::TMI.Grid, L, B, t₀, tf;
-    tmodern= 2025, region = "GLOBAL")
+function vintagedistribution(TMIversion,
+    γ::TMI.Grid,
+    L,
+    B,
+    t₀,
+    tf;
+    tmodern= 2025,
+    region = "GLOBAL")
 
     τ₀ = tmodern - t₀ # transfer starting cal year to equivalent lag
     #τf = tmodern - tf # end year
@@ -343,11 +331,17 @@ function vintagedistribution(TMIversion, γ::TMI.Grid, L, B, t₀, tf;
     # needs to start at zero with small time step
     # insert t₀ in order
     #τsimulate = vcat(0:0.1:10,11:10000)
-    τsimulate = vcat(0:0.1:10,11:ceil(τ₀))
+    τsimulate = vcat(0:0.01:1.0,1.01:0.1:10,11:4000)
 
     # this code is explicitly made for exponential solver
     println("tau simulate ",τsimulate)
-    Δ, τ = stepresponse_exponential(TMIversion, b, γ, L, B, τsimulate)
+    Δ, τ = stepresponse(TMIversion,
+        b,
+        γ,
+        L,
+        B,
+        τsimulate,
+        alg=:exponential)
     return vintagedistribution(t₀, tf, Δ, τ, tmodern = tmodern)
 end
 
@@ -449,12 +443,19 @@ end
     - f: some function f(u) where u is a vector of all wet points 
 """
 function stepresponse(TMIversion, b, γ, L, B, τ; alg = :exponential, eval_func = return_self, args = ())
-    if alg == :exponential
-        return  stepresponse_exponential(TMIversion, b, γ, L, B, τ; eval_func = eval_func, args = args)
-    else
-        return error("not implemented yet")
-        #globalmean_stepresponse_qndf(TMIversion,region,γ,L,B,τ)
-    end
+    # if alg == :exponential
+        return  stepresponse(TMIversion,
+            b,
+            γ,
+            L,
+            B,
+            τ;
+            eval_func = eval_func,
+            args = args)
+    # else
+    #     return error("not implemented yet")
+    #     #globalmean_stepresponse_qndf(TMIversion,region,γ,L,B,τ)
+    # end
 end
 
 return_self(x) = x 
