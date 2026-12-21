@@ -175,11 +175,12 @@ function globalmean_impulseresponse(L, τimpulse, τsimulate, γ; alg=:exponenti
 end
 
 # top-level algorithm
-function globalmean_stepresponse(TMIversion::String, region::String;
-    τ=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
-    τdirichlet=0.05,
-    τmixedlayer=0.1,
-    alg=:exponential)
+function globalmean_stepresponse(TMIversion::String;
+                                 # region::String;
+                                 τ=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
+                                 τdirichlet=0.05,
+                                 τmixedlayer=0.1,
+                                 alg=:exponential)
 
     A, Alu, γ, TMIfile, L, B = config(TMIversion, compute_lu = false);
     
@@ -187,7 +188,7 @@ function globalmean_stepresponse(TMIversion::String, region::String;
     Ldir = dirichletmatrix(γ, τdirichlet)
     Ltot = L + Lmix + Ldir
 
-    b = TMI.surfaceregion(TMIversion, region)
+    # b = TMI.surfaceregion(TMIversion, region)
 
     if alg == :exponential
         return globalmean_stepresponse_exponential(Ltot, τ, γ)
@@ -203,19 +204,20 @@ end
 
     Does leapfrog satisfy normalization?
 """
-function globalmean_impulseresponse(TMIversion::String, region::String;
-    τimpulse=0:4000,
-    τsimulate=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
-    τdirichlet=0.05,
-    τmixedlayer=0.1,
-    alg=:exponential)
+function globalmean_impulseresponse(TMIversion::String;
+                                    # region::String;
+                                    τimpulse=0:4000,
+                                    τsimulate=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
+                                    τdirichlet=0.05,
+                                    τmixedlayer=0.1,
+                                    alg=:exponential)
 
     D, τ2 = globalmean_stepresponse(TMIversion,
-        region,
-        τ=τsimulate,
-        τdirichlet=τdirichlet,
-        τmixedlayer=τmixedlayer,
-        alg=alg)
+                                    # region,
+                                    τ=τsimulate,
+                                    τdirichlet=τdirichlet,
+                                    τmixedlayer=τmixedlayer,
+                                    alg=alg)
 
     return impulseresponse(D, τ2, τimpulse)
 end

@@ -1,5 +1,7 @@
-using TMItransient, TMI 
+using Revise
 using Test
+using TMItransient
+using TMI 
 #using Statistics
 # using ExponentialUtilities
 # using LinearAlgebra
