@@ -8,35 +8,19 @@
 Transient simulations using the TMI circulation matrix. This Julia package builds upon 
 the package [TMI.jl](https://github.com/ggebbie/TMI.jl).
 
+# ExponentialUtilities
+
+The gold standard for Julia is to use the `OrdinaryDifferentialEquations` package, but that package introduced a bug into this package after version 6.33.3. It is also a heavy dependency. Here we have implemented an algorithm with `ExponentialUtilities` to get around these two issues.
+
+The use of `ExponentialUtilities` requires some extra thought. Results depend on which timestep we choose. By trial and error, we currently get the best global results with a time coordinate:
+```julia
+τs = vcat(0:0.01:1.0,1.01:0.1:10,11:4000)
+```
+Incorrect choices can lead to numerical error or instability. We also find         that this algorithm doesn't converge to 1 as well (overshoots). We should also check whether negative values are possible.
+
+Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEquation) solver for comparison. Previously, a QNDF method seems to have speedup of about 2x over `ExponentialUtilities`.
+
+
 # Package setup
 
 This package was setup with PkgTemplates.jl. The starting code was
-
-```
-using PkgTemplates
-
-t = Template(; user="ggebbie", dir="~/projects", authors="G Jake Gebbie", julia=v"1.7", plugins=[ License(; name="MIT"), Git(; manifest=true, ssh=true), GitHubActions(; x86=false, extra_versions=["1.7","nightly"]), Codecov(), Documenter{GitHubActions}(), Develop(), ], )
-
-t("TMItransient.jl")
-```
-
-Follow [notes](https://m3g.github.io/JuliaNotes.jl/stable/publish_docs/) to make documenter key and deploy key 
-`import DocumenterTools`\
-`DocumenterTools.genkeys()`\
-`DocumenterTools.genkeys(user="ggebbie", repo="TMItransient.jl")` # optionally (I think)\
-Note: must call second key "DOCUMENTER_KEY"
-
-- optional: add argument to deploydocs in docs/make.jl "devbranch="main" or "numerics" etc. Make a /dev version of docs. It makes a stable version of the docs when a release or tag occurs.
-
-- to build docs manually, try \
-`julia --project=docs docs/make.jl`\ 
-when I did it locally, I activated TMI project, then \
-`include("make.jl")`\
-and it worked locally
-
-- previously I made a gh-pages branch following,  [[https://coderwall.com/p/0n3soa/create-a-disconnected-git-branch][instructions for creating a disconnected git branch]] but it happened automatically this time
-
-- You can also update the docs just by uploading a new tag, with:
-
-`git tag -a v0.1.0+doc2 -m "v0.1.0"`\
-`git push --tag`
