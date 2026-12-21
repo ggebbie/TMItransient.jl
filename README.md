@@ -23,4 +23,4 @@ Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEq
 
 # Package setup
 
-This package was setup with PkgTemplates.jl. The starting code was
+This package was setup with PkgTemplates.jl. 

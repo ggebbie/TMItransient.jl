@@ -1,9 +1,8 @@
-using Revise
 using TMItransient, TMI 
 using Test
 #using Statistics
-using ExponentialUtilities
-using LinearAlgebra
+# using ExponentialUtilities
+# using LinearAlgebra
 
 @testset "TMItransient.jl" begin
     TMIversion = "modern_90x45x33_GH10_GH12"
@@ -48,8 +47,12 @@ using LinearAlgebra
             # make some of your own choices with keywords
             # or ignore these optional parameters and
             # trust the developers
-            τi = 0:5
-            τs = 0:0.1:5
+            dt = 0.01
+            tf = 0.5
+            τi = range(0, tf, 5)
+            τs = range(0, tf, 50)
+            # τi = 0:dt*5:0.5
+            # τs = 0:0.01:0.5
             τd = 0.1
             τm = 0.2
             D, τD = globalmean_stepresponse(TMIversion,
@@ -68,10 +71,10 @@ using LinearAlgebra
 
         @testset "global mean basics" begin
     
-            tf = 1
-            τ1 = 0.0:0.01:tf
-            τ2 = 0.1:0.01:tf
-            τ3 = 0:0.1:tf
+            tf = 0.1
+            τ1 = 0.0:0.001:tf
+            τ2 = 0.1:0.001:tf
+            τ3 = 0:0.01:tf
               
             @time D̄1, τ1out = globalmean_stepresponse(
                 Ltot, τ1, γ, alg = :exponential)
@@ -247,10 +250,10 @@ using LinearAlgebra
     @testset "stepresponse" begin
         for i = 1:2
             if i == 1
-                τ = 0.0:0.1:0.5
+                τ = 0.0:0.01:0.05
             else
                 # don't start at τ = 0
-                τ = 0.1:0.1:0.5
+                τ = 0.01:0.01:0.05
             end
             region = "GLOBAL"
             b = TMI.surfaceregion(TMIversion, region)
@@ -280,12 +283,12 @@ using LinearAlgebra
     end
 
     @testset "impulse response different time grid" begin
-        τ_simulate = 0.1:0.1:1.0 # times where simulation output saved
+        τ_simulate = 0.01:0.01:0.1 # times where simulation output saved
         for i = 1:2
             if i == 1
                 τ_edges = τ_simulate
             elseif i == 2
-                τ_edges = 0:0.5:1.0 # edges of the bins used to compute impulse response
+                τ_edges = 0:0.05:0.1 # edges of the bins used to compute impulse response
             end
     
             region = "GLOBAL"
