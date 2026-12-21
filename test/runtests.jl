@@ -100,6 +100,7 @@ using TMI
             @test abs((last(D̄1) - last(D̄3)) / (last(D̄1) + last(D̄3))) < 0.2 # 20% difference at early stages
 
             τi = range(0, tf, 2)
+            τs = range(0, tf, 100)
 
             @time Ḡ, τḠ = globalmean_impulseresponse(
                 Ltot, τi, τs, γ, alg = :exponential)
@@ -173,7 +174,7 @@ using TMI
             @test maximum(g2) ≤ 1.0
             #@test minimum(g) ≥ 0.0 # fails for Julia
 
-            #y1 = TMI.observe(g,locs,γ)
+            y1 = observe(g,locs,γ)
             y2 = observe(g2,locs,γ)
 
             # formerly calculates relative difference between MATLAB and Julia computations
