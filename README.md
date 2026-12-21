@@ -20,6 +20,10 @@ Incorrect choices can lead to numerical error or instability. We also find      
 
 Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEquation) solver for comparison. Previously, a QNDF method seems to have speedup of about 2x over `ExponentialUtilities`.
 
+# To do
+
+- add region to step_response and impulse_response
+- use underscores in some function names 
 
 # Package setup
 
