@@ -18,7 +18,7 @@ The use of `ExponentialUtilities` requires some extra thought. Results depend on
 ```
 Incorrect choices can lead to numerical error or instability. We also find         that this algorithm doesn't converge to 1 as well (overshoots). We should also check whether negative values are possible.
 
-Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEquation) solver for comparison. Previously, a QNDF method seems to have speedup of about 2x over `ExponentialUtilities`.
+Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEquation) solver for comparison. Previously, a QNDF method seems to have speedup of about 2x over `ExponentialUtilities`. Some benchmarks include: 90 wall seconds for 100 years, 98 seconds for 2000, 106 for 10k. The exponential algorithm, on the other hand, took 167 sec for 4k.
 
 # To do
 
