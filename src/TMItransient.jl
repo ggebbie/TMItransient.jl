@@ -16,7 +16,7 @@ using ExponentialUtilities
 
 export varying!,
     setupODE, setupODE_nojac, s_array,
-    vintagedistribution, agedistribution,
+    vintage_distribution, age_distribution,
     EvolvingField,
     #globalmean_rampresponse,
     globalmean_stepresponse,
@@ -24,7 +24,7 @@ export varying!,
     #globalmean_stepresponse_with_restoring,
     globalmean_impulseresponse,
     observe_impulseresponse,
-    stepresponse,  deltaresponse, impulseresponse
+    stepresponse,  delta_response, impulseresponse
 
 export datadir, plotsdir, srcdir
 #  read_stepresponse, 
@@ -75,6 +75,16 @@ srcdir(args...) = joinpath(srcdir(), args...)
 """
 goodtime = x -> (typeof(x) <: Number && !isnan(x))
 
+function circulation_matrix_with_surface_forcing(TMIversion,
+    τmixedlayer,
+    τdirichlet)
+    
+    A, Alu, γ, TMIfile, L, B = config(TMIversion, compute_lu = false);
+    Lmix = mixedlayermatrix(A, γ, τmixedlayer)
+    Ldir = dirichletmatrix(γ, τdirichlet)
+    return L + Lmix + Ldir
+end
+
 """
     function vintagedistribution(t₀,tf,Δ,τ,tmodern=2022,interp="linear")
 
@@ -105,11 +115,9 @@ function vintage_distribution(TMIversion::String,
     tmodern=2025,
     alg=:exponential)
 
-    A, Alu, γ, TMIfile, L, B = config(TMIversion, compute_lu = false);
-    
-    Lmix = mixedlayermatrix(A, γ, τmixedlayer)
-    Ldir = dirichletmatrix(γ, τdirichlet)
-    Ltot = L + Lmix + Ldir
+    Ltot = circulation_matrix_with_surface_forcing(TMIversion,
+        τmixedlayer,
+        τdirichlet)
 
     if alg == :exponential
         return globalmean_stepresponse_exponential(Ltot, τ, γ)
@@ -118,7 +126,7 @@ function vintage_distribution(TMIversion::String,
     end
 end
 
-function vintagedistribution(t₀, tf, Δ, τ; tmodern=2025, interp="linear")
+function vintage_distribution(t₀, tf, Δ, τ; tmodern=2025, interp="linear")
 
     τ₀ = tmodern - t₀ # transfer starting cal year to equivalent lag
     τf = tmodern - tf # end year
@@ -151,7 +159,7 @@ function vintagedistribution(t₀, tf, Δ, τ; tmodern=2025, interp="linear")
 end
 
 # default to vintages defined by GLOBAL sea surface
-function vintagedistribution(TMIversion,
+function vintage_distribution(TMIversion,
     γ::TMI.Grid,
     L,
     B,
@@ -181,7 +189,7 @@ function vintagedistribution(TMIversion,
         B,
         τsimulate,
         alg=:exponential)
-    return vintagedistribution(t₀, tf, Δ, τ, tmodern = tmodern)
+    return vintage_distribution(t₀, tf, Δ, τ, tmodern = tmodern)
 end
 
 # Try to compute without using MATLAB file
@@ -232,15 +240,15 @@ function vintagedistribution_qndf(TMIversion,γ::TMI.Grid,L,B,t₀,tf; tmodern= 
 end
 
 """
-    function agedistribution
+    function age_distribution
 
     age distribution refers to distribution over lags, not space
     sometimes called a transit time distribution
 """
-function agedistribution(loc)
+function age_distribution(loc)
 
     Δloc,τ = stepresponse(loc)
-    tg, g = deltaresponse(Δloc,τ)
+    tg, g = delta_response(Δloc,τ)
     return g
 end
 
@@ -249,7 +257,7 @@ end
 
 Take CDF and turn it into PDF
 """
-function deltaresponse(Δ,τΔ)
+function delta_response(Δ,τΔ)
 
     # hard coded annual resolution, easy because don't have to normalize
     τmax = maximum(τΔ)
