@@ -1,0 +1,9 @@
+[deps]
+Revise = "295af30f-e4ad-537b-8983-00126c2a3abe"
+TMI = "582500f6-28c8-4d8f-aabe-b197735ec1d4"
+TMItransient = "ab8155c7-aa61-46aa-9e27-6244078cebd2"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[sources]
+TMI = {rev = "main", url = "https://github.com/ggebbie/TMI.jl"}
+TMItransient = {path = ".."}
