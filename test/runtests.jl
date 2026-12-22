@@ -150,5 +150,33 @@ using Statistics
         @test_throws ArgumentError impulse_response(D[1:1])
     end
 
+    @testset "observer (vector-valued diagnostics)" begin
+        import Random
+        Random.seed!(1)
+        γ = config(TMIversion, compute_lu = false)[3]
+        locs = [TMI.wetlocation(γ) for _ in 1:3]
+        τ_c = [0.1, 0.2, 0.5, 1.0]
+
+        # vector output at each time: one value per location
+        times, y = step_response(observer(locs), TMIversion, τ_c)
+        @test times == τ_c
+        @test length(y) == length(τ_c) && all(length(v) == length(locs) for v in y)
+        @test all(all(-1e-6 .≤ v .≤ 1 + 1e-6) for v in y)
+        # step response at a point is non-decreasing
+        @test all(all(y[k+1] .- y[k] .≥ -1e-6) for k in 1:length(y)-1)
+
+        # agrees with observing the saved EvolvingField (copy: TMI.observe edits NaN in place)
+        D = step_response(TMIversion, τ_c)
+        y2 = [TMI.observe(TMI.Field(copy(D.tracer[k]), D.γ, D.name, D.longname, D.units), locs, D.γ)
+              for k in eachindex(D.times)]
+        @test y ≈ y2
+
+        # impulse response with vector output: one value per location, at τ_capture
+        tg, g = impulse_response(observer(locs), TMIversion, τ_c)
+        @test tg == τ_c
+        @test length(g) == length(τ_c) && all(length(v) == length(locs) for v in g)
+        @test all(all(≥(-1e-6), v) for v in g)
+    end
+
 end
 
