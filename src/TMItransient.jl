@@ -186,6 +186,11 @@ function step_response(TMIversion,
 
     xf, xv, i_interior, dx_dict, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, nothing)
 
+    return _evolving_field(xf, xv, i_interior, dx_dict, tcap)
+end
+
+# Assemble the EvolvingField from the steady state and the interior anomalies dx(t).
+function _evolving_field(xf, xv, i_interior, dx_dict, tcap)
     # duplicate the steady state xf at each capture time
     # (land stays NaN, surface/mixed-layer points stay at their steady values)
     D = EvolvingField([copy(xf.tracer) for _ in tcap],
