@@ -178,5 +178,52 @@ using Statistics
         @test all(all(≥(-1e-6), v) for v in g)
     end
 
+    @testset "age statistics" begin
+        # core routine on an analytic step response D = xss (1 - exp(-t/τ)): t_p = -τ log(1 - p)
+        τ_e = [0.5, 2.0, 10.0]
+        xss = [1.0, 0.5, 0.8]
+        times = vcat(0.0, exp.(range(log(0.01), log(100.0); length = 4000)))
+        X = [xss[i] * (1 - exp(-t / τ_e[i])) for i in 1:3, t in times]
+        for p in (0.1, 0.5, 0.9)
+            @test TMItransient.arrival_time(times, X, xss, p) ≈ -τ_e .* log(1 - p)  rtol = 1e-3
+        end
+        # NaN conventions: tiny steady state, never reached, surface point already at steady state
+        Xc = vcat(X, reshape(fill(0.3, length(times)), 1, :), reshape(0.3 .* (1 .- exp.(-times ./ 1e4)), 1, :),
+                  reshape(fill(1e-9, length(times)), 1, :))
+        xc = vcat(xss, 0.3, 0.3, 1e-9)
+        tc = TMItransient.arrival_time(times, Xc, xc, 0.5)
+        @test tc[4] == 0.0          # at steady state from t = 0
+        @test isnan(tc[5])          # not reached within the record
+        @test isnan(tc[6])          # steady state below xmin
+        @test_throws ArgumentError TMItransient.arrival_time(times, X, xss, 1.5)
+
+        # TMI step response: t10 ≤ t50 ≤ t90, surface at 0, interpolation brackets the target
+        τ_a = [0.05, 0.1, 0.2, 0.5, 1.0, 2.0]
+        stats = age_statistics(TMIversion, τ_a)
+        @test keys(stats) == (:t10, :t50, :t90)
+        @test stats.t10 isa TMI.Field && stats.t10.name == :t10 && stats.t10.units == "yr"
+        wet = stats.t10.γ.wet
+        t10, t50, t90 = (stats[k].tracer[wet] for k in (:t10, :t50, :t90))
+        @test count(==(0.0), t10) > 0                      # surface points are at steady state at t = 0
+        @test count(x -> x > 0, filter(!isnan, t10)) > 0   # interior points have arrival times
+        both = .!isnan.(t10) .& .!isnan.(t50)
+        @test all(t10[both] .≤ t50[both])
+        both = .!isnan.(t50) .& .!isnan.(t90)
+        @test all(t50[both] .≤ t90[both])
+        @test all(isnan, stats.t10.tracer[.!wet])          # land stays NaN
+        # D at the interpolated time is the target (check the bracket from the saved response)
+        D = step_response(TMIversion, vcat(0.0, τ_a))
+        xs = TMI.watermassdistribution(TMIversion, TMI.config(TMIversion)[2], :GLOBAL, D.γ)
+        Xd = reduce(hcat, [D.tracer[k][wet] for k in eachindex(D.times)])
+        xv = xs.tracer[wet]
+        # bracket: D(t_before) ≤ 0.5 xss ≤ D(t_after) at sampled points
+        idx = findall(x -> !isnan(x) && x > 0, t50)
+        for i in idx[1:min(end, 50)]
+            ka = findfirst(≥(t50[i] - 1e-12), D.times)          # first sample at or after the crossing
+            @test Xd[i, ka] ≥ 0.5 * xv[i] - 1e-6
+            @test Xd[i, ka-1] ≤ 0.5 * xv[i] + 1e-6
+        end
+    end
+
 end
 
