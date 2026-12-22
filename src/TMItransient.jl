@@ -172,29 +172,27 @@ function step_response(TMIversion,
     # final x value, jump to equilibrium
     # this is the steady-state solution
     xf = watermassdistribution(TMIversion, Alu, region, γ)
-
+    
     # calculate subset of circulation matrix L
     # L_interior = matrix for interior points
     # i_interior = index of interior points
     # i_surface = index of surface and mixed-layer (non-interior) points
     L_interior, i_interior, i_surface = TMItransient.nonsingular_subset(L)
 
-    # # initialize tracer at zero
-    # x0 = zeros(γ)
+    # check for A and L consistency
+    xv = vec(xf)
+    r  = L[i_interior, :] * xv        # should be ≈ 0
+    if norm(r) / norm(xv)) < 1e-8
+        println("L and A consistent")
+    else
+        error("L and A inconsistent")
+    end
 
-    # set boundary-condition
-    # b = TMI.surfaceregion(TMIversion, region)
-    # setboundarycondition!(x0, b)
-
-    # also set mixed layer to one.
-    # mixmask = mixedlayermask(A, γ)
-    # x0.tracer .+= mixmask    
-    
     # now define new varable relative to equilibrium
     # make it a Vector for speed/performance
     # this is initial x minus x at steady state
-    # Note: the initial x is zero
-    dx0 = vec(-xf)[i_interior]
+    # Note: the initial x is zero in the interior
+    dx0 = vec(zeros(γ)-xf)[i_interior]
 
     # manually-calibrated simulation time grid for TMI.
     τ_sim = exp.(range(log(1.0), log(4001.0); length = 500)) .- 1.0
@@ -203,7 +201,7 @@ function step_response(TMIversion,
 
     # TODO: Take xf and duplicate to make an EvolvingField `D` at the times given in τ_capture
 
-    # TODO: add the dx_dict entry from the right time key to `D`
+    # TODO: add the dx_dict entry from the right time key to `D` at the interior points `i_interior`
 
     # TODO: return D
     
@@ -246,54 +244,6 @@ end
 #     end
 #     return out
 # end
-
-"""
-function step_response
-
-calculate the response to "turning on" some region
-can compute some statistics on output by providing a function to f 
-
-# Arguments
-- TMIversion
-- b: BoundaryCondition
-- γ
-- L
-- B: bound
-- τ: output times for saved variables
-- f: some function f(u) where u is a vector of all wet points 
-"""
-function step_response(TMIversion,
-    b,
-    γ,
-    L,
-    B,
-    τ;
-    alg = :exponential,
-    eval_func = return_self,
-    region=:GLOBAL,
-    args = ())
-
-    
-    # if alg == :exponential
-    return  step_response(TMIversion,
-        b,
-        γ,
-        L,
-        B,
-        τ;
-        eval_func = eval_func,
-        args = args)
-end
-
-function globalmean_stepresponse_exponential(TMIversion, region, γ, L, B, τ)
-    # region = "GLOBAL"
-    func = mean 
-    #c₀ = B * vec(b) 
-    return stepresponse_exponential(TMIversion, b, γ, L, B, τ, eval_func = func)
-end
-
-
-
 
 """
     function deltaresponse
