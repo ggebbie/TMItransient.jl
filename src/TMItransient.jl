@@ -138,7 +138,6 @@ end
     function step_response
 
 calculate the response to "turning on" some region
-can compute some statistics on output by providing a function to f 
 
 # Arguments
 - TMIversion: TMI solution version
@@ -147,11 +146,59 @@ can compute some statistics on output by providing a function to f
 # Optional
 - τ_sim: manually-calibrated simulation time grid for TMI.
 - region: sets important boundary condition, TMI provides a list
+
+Returns an `EvolvingField` with the full field saved at each `τ_capture`.
 """
 function step_response(TMIversion,
                        τ_capture;
                        τ_sim = exp.(range(log(1.0), log(4001.0); length = 100)) .- 1.0,
                        region=:GLOBAL)
+
+    xf, xv, i_interior, dx_dict, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, nothing)
+
+    # duplicate the steady state xf at each capture time
+    # (land stays NaN, surface/mixed-layer points stay at their steady values)
+    D = EvolvingField([copy(xf.tracer) for _ in tcap],
+        xf.γ, tcap, xf.name, xf.longname, xf.units)
+
+    # at interior points, x(t) = xf + dx(t)
+    for (k, t) in enumerate(tcap)
+        x = copy(xv)                      # wet-point vector of the steady state
+        x[i_interior] .+= dx_dict[t]
+        D.tracer[k][xf.γ.wet] = x
+    end
+
+    return D
+end
+
+"""
+    function step_response(func, TMIversion, τ_capture; τ_sim, region)
+
+Same as `step_response`, but a diagnostic `func(c::TMI.Field)` is run on the
+full field `c` at each `τ_capture` time and only its output is saved (the
+full fields are never stored, which saves memory for long capture lists).
+`c` is a fresh `Field`, so `func` may keep it.
+
+Returns `(times, values)`, where `values[k] = func(field at times[k])`.
+Works with `do` blocks:
+
+    times, gmean = step_response(TMIversion, 1:100) do c
+        mean(c.tracer[c.γ.wet])
+    end
+"""
+function step_response(func::Function,
+                       TMIversion,
+                       τ_capture;
+                       τ_sim = exp.(range(log(1.0), log(4001.0); length = 100)) .- 1.0,
+                       region=:GLOBAL)
+
+    _, _, _, out, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, func)
+    return tcap, [out[t] for t in tcap]
+end
+
+# Shared solver. If `func` is nothing, returns the interior anomalies dx(t) (Dict by time);
+# otherwise returns func(field(t)) (Dict by time).
+function _step_response(TMIversion, τ_capture, τ_sim, region, func)
 
     #=     3. Steady-state shift: often the simplest
 
@@ -189,27 +236,26 @@ function step_response(TMIversion,
         maximum(τ_capture) - maximum(τ_sim))
 
     # τ_all = sort!(unique!(vcat(τ_sim, τ_capture))) # capture times are now grid points
-    dx_dict = simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 300, tol = 1e-6)
+    # field at a capture time: x(t) = xf + dx(t) at interior points
+    function to_field(dx)
+        x = copy(xv)
+        x[i_interior] .+= dx
+        c = Field(copy(xf.tracer), xf.γ, xf.name, xf.longname, xf.units)
+        c.tracer[xf.γ.wet] = x
+        return c
+    end
+    post = isnothing(func) ? copy : dx -> func(to_field(dx))
 
-    # capture times, in the same sorted/unique form used as keys of dx_dict
+    out = simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 300, tol = 1e-6, post = post)
+
+    # capture times, in the same sorted/unique form used as keys of `out`
     tcap = sort!(unique(Float64.(τ_capture)))
 
-    # duplicate the steady state xf at each capture time
-    # (land stays NaN, surface/mixed-layer points stay at their steady values)
-    D = EvolvingField([copy(xf.tracer) for _ in tcap],
-        xf.γ, tcap, xf.name, xf.longname, xf.units)
-
-    # at interior points, x(t) = xf + dx(t)
-    for (k, t) in enumerate(tcap)
-        x = copy(xv)                      # wet-point vector of the steady state
-        x[i_interior] .+= dx_dict[t]
-        D.tracer[k][xf.γ.wet] = x
-    end
-
-    return D
+    return xf, xv, i_interior, out, tcap
 end
 
-function simulate_capture(A, v, τ_sim, τ_capture; m = 300, tol = 1e-6)
+# `post(w)` is applied to the state at each capture time and its result is stored
+function simulate_capture(A, v, τ_sim, τ_capture; m = 300, tol = 1e-6, post = copy)
     τ_capture = sort!(unique(Float64.(τ_capture)))
     tend      = last(τ_capture)
 
@@ -218,15 +264,15 @@ function simulate_capture(A, v, τ_sim, τ_capture; m = 300, tol = 1e-6)
     filter!(t -> 0 < t <= tend, τ_all)           # last(τ_all) == tend by construction
 
     cap = Set(τ_capture)
-    out = Dict{Float64,Vector{Float64}}()
-    0.0 in cap && (out[0.0] = copy(v))           # t = 0 is just the initial vector
+    out = Dict{Float64,Any}()
+    0.0 in cap && (out[0.0] = post(v))           # t = 0 is just the initial vector
 
     w     = copy(v)
     tprev = 0.0
     for t in τ_all
         w     = expv(t - tprev, A, w; m = m, tol = tol)
         tprev = t
-        t in cap && (out[t] = copy(w))
+        t in cap && (out[t] = post(w))
     end
 
     @assert length(out) == length(τ_capture)

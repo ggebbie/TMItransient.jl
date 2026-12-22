@@ -36,6 +36,14 @@ using TMI
         # D_global is everywhere larger or equal to D_natl
         @test all(G .- N .≥ -tol)
 
+        # diagnostic version: only func(field) is saved at the capture times
+        times, gsum = step_response(TMIversion, τ_capture) do c
+            sum(c.tracer[c.γ.wet])
+        end
+        @test times == D_global.times
+        @test length(gsum) == length(τ_capture)
+        @test gsum ≈ [sum(D_global.tracer[k][wet]) for k in eachindex(D_global.times)]
+
         # check that global sum of D is increasing through time.
         # should monotonically increase
         D_global_sum = [sum(D_global.tracer[t][D_global.γ.wet])
