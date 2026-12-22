@@ -143,25 +143,17 @@ calculate the response to "turning on" some region
 can compute some statistics on output by providing a function to f 
 
 # Arguments
-- TMIversion
-- τ: output times for saved variables
+- TMIversion: TMI solution version
+- τ_capture: output times for saved variables
 
 # Optional
-- τ_mixed_layer: timescale for mixed-layer homogenization
-- τ_dirichlet: timescale for surface restoring force
-- τ_simulate: compute times for simulation
-- alg: algorithm for solving differential equation
-- region: sets important boundary condition
-- f: some function f(u, args) where u is a vector of all wet points
-- args: needed arguments for f
+- τ_sim: manually-calibrated simulation time grid for TMI.
+- region: sets important boundary condition, TMI provides a list
 """
 function step_response(TMIversion,
-    τ_capture;
-    # τ_simulate=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
-    # alg = :exponential,
-    region=:GLOBAL,
-    eval_func = return_self,
-    args = ())
+                       τ_capture;
+                       τ_sim = exp.(range(log(1.0), log(4001.0); length = 500)) .- 1.0,
+                       region=:GLOBAL)
 
     #=     3. Steady-state shift: often the simplest
 
