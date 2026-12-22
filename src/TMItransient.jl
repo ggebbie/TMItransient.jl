@@ -175,7 +175,7 @@ function step_response(TMIversion,
     # check for A and L consistency
     xv = vec(xf)
     r  = L[i_interior, :] * xv        # should be ≈ 0
-    if norm(r) / norm(xv)) < 1e-8
+    if norm(r) / norm(xv) < 1e-8
         println("L and A consistent")
     else
         error("L and A inconsistent")
