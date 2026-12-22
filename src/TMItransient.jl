@@ -453,6 +453,62 @@ function impulse_response(ef::EvolvingField)
         "impulse response of " * ef.longname, ef.units * " yr⁻¹")
 end
 
+# Sorted, unique capture times and the cell edges used to difference a step response.
+# Edges: 0, then midpoints between consecutive capture times, then a final edge
+# mirrored about the last capture time. Each capture time lies inside its cell.
+function impulse_edges(τ_capture)
+    τ = sort!(unique(Float64.(τ_capture)))
+    isempty(τ) && throw(ArgumentError("τ_capture is empty"))
+    first(τ) > 0 || throw(ArgumentError(
+        "τ_capture must be strictly positive (found $(first(τ))): the impulse response " *
+        "is a delta function at t = 0 for surface points. Use times > 0; the step " *
+        "response at t = 0 is added automatically."))
+    edges = Vector{Float64}(undef, length(τ) + 1)
+    edges[1] = 0.0
+    for k in 1:length(τ)-1
+        edges[k+1] = (τ[k] + τ[k+1]) / 2
+    end
+    edges[end] = 2τ[end] - edges[end-1]
+    return τ, edges
+end
+
+"""
+    impulse_response(TMIversion, τ_capture; τ_sim, region)
+
+Impulse response of a region, as an `EvolvingField` saved at `τ_capture`.
+It is computed from `step_response` by finite differences over cells that
+surround each capture time: the step response is evaluated at the edges
+`0`, the midpoints between consecutive `τ_capture`, and a final edge past the
+last time, and `G[k]` is the average impulse response over cell `k`, saved at
+`τ_capture[k]`. The first cell starts at `t = 0`, which is added automatically.
+
+`τ_capture` must be strictly positive (an `ArgumentError` is thrown otherwise):
+at `t = 0` the response of surface points is a delta function. Values are cell
+averages, so resolution is set by the spacing of `τ_capture`.
+
+Keywords are the same as for `step_response`: `τ_sim` and `region`.
+"""
+function impulse_response(TMIversion, τ_capture; kwargs...)
+    τ, edges = impulse_edges(τ_capture)       # validate before the expensive calculation
+    D = step_response(TMIversion, edges; kwargs...)
+    G = impulse_response(D)                    # times at cell midpoints
+    return EvolvingField(G.tracer, G.γ, τ, G.name, G.longname, G.units)
+end
+
+"""
+    impulse_response(func, TMIversion, τ_capture; τ_sim, region)
+
+As `impulse_response(TMIversion, τ_capture)`, but a diagnostic `func(c::TMI.Field)` is
+run on the step response at each cell edge and only its output is differenced and saved
+(see `step_response(func, ...)`). Returns `(times, values)` with `times == τ_capture`.
+"""
+function impulse_response(func::Function, TMIversion, τ_capture; kwargs...)
+    τ, edges = impulse_edges(τ_capture)
+    tedge, D = step_response(func, TMIversion, edges; kwargs...)
+    _, G = impulse_response(tedge, D)
+    return τ, G
+end
+
 #function observe_stepresponse_exponential(L::T{Tf,Ti}, τ, locs, γ) where T where Tf where Ti
 function observe_stepresponse_exponential(L, τ, locs, γ)
     nfield = size(L, 1)
