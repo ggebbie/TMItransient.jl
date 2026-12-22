@@ -23,7 +23,7 @@ export steady_state,
     #globalmean_stepresponse_with_restoring,
     globalmean_impulseresponse,
     observe_impulseresponse,
-    step_response,  delta_response, impulseresponse
+    step_response,  delta_response, impulse_response
 
 export datadir, plotsdir, srcdir
 #  read_stepresponse, 
@@ -393,39 +393,64 @@ end
 # end
 
 """
-    function impulseresponse
+    impulse_response(τ, D)
 
-    based on a globalmean_stepresponse D̄, compute the impulse response
-    can be done via centered or leapfrog difference 
+Impulse response from a step response `D(τ)`, by finite differences:
+`G[k] = (D[k+1] - D[k]) / (τ[k+1] - τ[k])`, placed at the midpoint times
+`τ_mid[k] = (τ[k] + τ[k+1]) / 2`. Returns `(τ_mid, G)`, one element shorter
+than the input. `D` can be any vector whose elements support subtraction and
+division by a number (scalars or vectors).
+
+The times are returned first so the output of `step_response(func, ...)`,
+which is `(times, values)`, can be splatted: `impulse_response(step_response(f, v, τ)...)`.
+
+Note: `G` is the average over each interval, so its resolution is set by the
+spacing of `τ`. Include `0.0` in the times of the step response, or the first
+interval (from the initial condition to `τ[1]`) is lost.
 """
-function impulseresponse(D̄,τ)
-    ihi = 2:length(D̄)
-    ilo = 1:(length(D̄)-1)
-    Δτ = τ[ihi]-τ[ilo]
-    Ḡ = (D̄[ihi] - D̄[ilo])./Δτ
-    τ = (τ[ihi] + τ[ilo])./2
-    return Ḡ,τ
+function impulse_response(τ::AbstractVector, D::AbstractVector)
+    length(τ) == length(D) || throw(DimensionMismatch("τ and D must have the same length"))
+    ihi = 2:length(D)
+    ilo = 1:(length(D)-1)
+    G = (D[ihi] .- D[ilo]) ./ (τ[ihi] .- τ[ilo])
+    τ_mid = (τ[ihi] .+ τ[ilo]) ./ 2
+    return τ_mid, G
 end
-# function impulseresponse(D̄,τ;alg=:centered)
-#     if alg == :centered
-#         ihi = 2:length(D̄)
-#         ilo = 1:(length(D̄)-1)
-#     elseif alg == :leapfrog
-#         ihi = 3:length(D̄)
-#         ilo = 1:(length(D̄)-2)
-#     end
-#     Δτ = τ[ihi]-τ[ilo]
-#     Ḡ = (D̄[ihi] - D̄[ilo])./Δτ
-#     τ = (τ[ihi] + τ[ilo])./2
-#     return Ḡ,τ
-# end
 
-function impulseresponse(D_input, τ_input, τ_output)
+"""
+    impulse_response(τ_input, D, τ_output)
+
+Linearly interpolate the step response `D(τ_input)` to `τ_output`, then
+return `impulse_response(τ_output, D_interpolated)`.
+"""
+function impulse_response(τ_input::AbstractVector, D_input::AbstractVector, τ_output::AbstractVector)
     # FritschCarlsonMonotonic not currently working with Vectors
     # itp = interpolate(τ_input, D_input, FritschCarlsonMonotonicInterpolation())
     itp = linear_interpolation(τ_input, D_input)
     D = itp.(τ_output)
-    return impulseresponse(D,τ_output)
+    return impulse_response(τ_output, D)
+end
+
+"""
+    impulse_response(ef::EvolvingField)
+
+Impulse response of a step response `ef` (see `step_response`), as an
+`EvolvingField` with one fewer time index. Times are the midpoints of
+consecutive times in `ef`; each tracer is the finite difference
+`(ef.tracer[k+1] - ef.tracer[k]) / (times[k+1] - times[k])`. Land (`NaN`)
+stays `NaN`. Times are assumed to be in years, so the units gain a `yr⁻¹`.
+
+Include `0.0` in the capture times of `step_response`, or the first interval
+(from the initial condition to the first capture time) is lost.
+"""
+function impulse_response(ef::EvolvingField)
+    n = length(ef)
+    n >= 2 || throw(ArgumentError("need at least two times to form an impulse response"))
+    τ = ef.times
+    τ_mid = (τ[2:end] .+ τ[1:end-1]) ./ 2
+    G = [(ef.tracer[k+1] .- ef.tracer[k]) ./ (τ[k+1] - τ[k]) for k in 1:n-1]
+    return EvolvingField(G, ef.γ, τ_mid, :impulse_response,
+        "impulse response of " * ef.longname, ef.units * " yr⁻¹")
 end
 
 #function observe_stepresponse_exponential(L::T{Tf,Ti}, τ, locs, γ) where T where Tf where Ti
@@ -476,7 +501,7 @@ end
 
 function observe_impulseresponse(L, τi, τs, locs, γ; alg = :exponential)
     D, τd = observe_stepresponse(L, τs, locs, γ; alg=alg)
-    return impulseresponse(D, τd, τi)
+    return impulse_response(τd, D, τi)
 end
 
 
