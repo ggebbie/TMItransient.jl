@@ -187,21 +187,28 @@ function step_response(TMIversion,
     # Note: the initial x is zero in the interior
     dx0 = vec(zeros(γ)-xf)[i_interior]
 
-    # manually-calibrated simulation time grid for TMI.
-    τ_sim = exp.(range(log(1.0), log(4001.0); length = 500)) .- 1.0
-
     maximum(τ_capture) > maximum(τ_sim) && println("warning: last step is long: ",
         maximum(τ_capture) - maximum(τ_sim))
 
     # τ_all = sort!(unique!(vcat(τ_sim, τ_capture))) # capture times are now grid points
     dx_dict = simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 100, tol = 1e-6)
 
-    # TODO: Take xf and duplicate to make an EvolvingField `D` at the times given in τ_capture
+    # capture times, in the same sorted/unique form used as keys of dx_dict
+    tcap = sort!(unique(Float64.(τ_capture)))
 
-    # TODO: add the dx_dict entry from the right time key to `D` at the interior points `i_interior`
+    # duplicate the steady state xf at each capture time
+    # (land stays NaN, surface/mixed-layer points stay at their steady values)
+    D = EvolvingField([copy(xf.tracer) for _ in tcap],
+        xf.γ, tcap, xf.name, xf.longname, xf.units)
 
-    # TODO: return D
-    
+    # at interior points, x(t) = xf + dx(t)
+    for (k, t) in enumerate(tcap)
+        x = copy(xv)                      # wet-point vector of the steady state
+        x[i_interior] .+= dx_dict[t]
+        D.tracer[k][xf.γ.wet] = x
+    end
+
+    return D
 end
 
 function simulate_capture(A, v, τ_sim, τ_capture; m = 100, tol = 1e-6)
