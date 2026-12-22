@@ -14,7 +14,8 @@ using ExponentialUtilities
 
 # export readopt, ces_ncwrite,
 
-export varying!,
+export steady_state,
+    varying!,
     setupODE, setupODE_nojac, s_array,
     vintage_distribution, age_distribution,
     EvolvingField,
@@ -85,6 +86,55 @@ function circulation_matrix_with_surface_forcing(TMIversion,
     return L + Lmix + Ldir
 end
 
+
+"""
+    steady_state(TMIversion, region)
+
+For a given dyed region (`region`) and a water-mass matrix from `TMIversion`, compute the steady-state.
+"""
+function steady_state(TMIversion, region)
+    
+    A, Alu, γ, TMIfile, L, B = config(TMIversion, compute_lu = true);
+    return watermassdistribution(TMIversion, Alu, region, γ)
+    # b = TMI.surfaceregion(TMIversion, region)
+    # return steadyinversion(Alu,b,γ)
+end
+
+"""
+    nonsingular_subset(A; tol = sqrt(eps(real(float(eltype(A))))))
+
+Drop rows of `A` that are all (near) zero, and the columns with the same indices.
+Returns the square submatrix `Asub`, the kept indices `keep`, and the dropped indices `drop`.
+"""
+function nonsingular_subset(A::AbstractMatrix;
+    tol = eps(real(float(eltype(A)))))
+
+    n, m = size(A)
+    n == m || throw(DimensionMismatch("A must be square"))
+
+    # 1. rows whose largest |entry| is at most tol (relative to the largest entry in A)
+    scale   = maximum(abs, A)
+    rowmax  = vec(maximum(abs, A; dims = 2))
+    zerorow = rowmax .<= tol * scale
+
+    # 2. keep track of indices
+    drop = findall(zerorow)
+    keep = findall(.!zerorow)
+
+    # println(keep)
+    # println(length(keep))
+    
+    # 3. remove those rows AND the same-numbered columns
+    Asub = A[keep, keep]
+
+    # 4. checks: square, and factorizable
+    size(Asub, 1) == size(Asub, 2) || error("submatrix is not square")
+    F = lu(Asub; check = false)
+    issuccess(F) || error("submatrix is still singular (LU failed)")
+
+    return Asub, keep, drop
+end
+
 """
     function step_response
 
@@ -105,32 +155,97 @@ can compute some statistics on output by providing a function to f
 - args: needed arguments for f
 """
 function step_response(TMIversion,
-    τ;
-    τ_mixed_layer=0.1,
-    τ_dirichlet=0.1,
-    τ_simulate=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
-    alg = :exponential,
-    eval_func = return_self,
+    τ_capture;
+    # τ_simulate=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
+    # alg = :exponential,
     region=:GLOBAL,
+    eval_func = return_self,
     args = ())
 
-    b = TMI.surfaceregion(TMIversion, region)
+    #=     3. Steady-state shift: often the simplest
 
-    Ltot = circulation_matrix_with_surface_forcing(TMIversion,
-        τ_mixed_layer,
-        τ_dirichlet)
+    If A is nonsingular, set x_ss = -(A \ b). Then x(t) = x_ss + exp(tA)(x₀ − x_ss). You need one sparse LU factorization and then only expv. This is usually the fastest and best-conditioned route when A is invertible. With TMI-style transport matrices plus boundary conditions, A often is invertible, but check that yours is. If it's singular (mass-conserving, no restoring), use phiv.
+    =#
+    
+    A, Alu, γ, TMIfile, L, B = config(TMIversion, compute_lu = true);
 
-    if alg==:exponential && region==:GLOBAL
-        return  step_response_exponential(TMIversion,
-            Ltot,
-            B,
-            τ;
-            τ_simulate=τ_simulate,
-            eval_func = eval_func,
-            args = args)
-    end
+    # final x value, jump to equilibrium
+    # this is the steady-state solution
+    xf = watermassdistribution(TMIversion, Alu, region, γ)
+
+    # calculate subset of circulation matrix L
+    # L_interior = matrix for interior points
+    # i_interior = index of interior points
+    # i_surface = index of surface and mixed-layer (non-interior) points
+    L_interior, i_interior, i_surface = TMItransient.nonsingular_subset(L)
+
+    # # initialize tracer at zero
+    # x0 = zeros(γ)
+
+    # set boundary-condition
+    # b = TMI.surfaceregion(TMIversion, region)
+    # setboundarycondition!(x0, b)
+
+    # also set mixed layer to one.
+    # mixmask = mixedlayermask(A, γ)
+    # x0.tracer .+= mixmask    
+    
+    # now define new varable relative to equilibrium
+    # make it a Vector for speed/performance
+    # this is initial x minus x at steady state
+    # Note: the initial x is zero
+    dx0 = vec(-xf)[i_interior]
+
+    # manually-calibrated simulation time grid for TMI.
+    τ_sim = exp.(range(log(1.0), log(4001.0); length = 500)) .- 1.0
+    τ_all = sort!(unique!(vcat(τ_sim, τ_capture))) # capture times are now grid points
+    dx_dict = simulate_capture(L_interior, dx0, τ_all, τ_capture; m = 100, tol = 1e-6)
+
+    # TODO: Take xf and duplicate to make an EvolvingField `D` at the times given in τ_capture
+
+    # TODO: add the dx_dict entry from the right time key to `D`
+
+    # TODO: return D
     
 end
+
+function simulate_capture(A, v, τ_sim, τ_capture; m = 100, tol = 1e-6)
+    τ_capture = sort!(unique(Float64.(τ_capture)))
+    tend      = last(τ_capture)
+
+    # step grid: sim times plus capture times, truncated at the last capture time
+    τ_all = sort!(unique!(vcat(Float64.(τ_sim), τ_capture)))
+    filter!(t -> 0 < t <= tend, τ_all)           # last(τ_all) == tend by construction
+
+    cap = Set(τ_capture)
+    out = Dict{Float64,Vector{Float64}}()
+    0.0 in cap && (out[0.0] = copy(v))           # t = 0 is just the initial vector
+
+    w     = copy(v)
+    tprev = 0.0
+    for t in τ_all
+        w     = expv(t - tprev, A, w; m = m, tol = tol)
+        tprev = t
+        t in cap && (out[t] = copy(w))
+    end
+
+    @assert length(out) == length(τ_capture)
+    return out
+end
+
+
+# function simulate_capture(L, x, τ_all, τ_capture; m = 100, tol = 1e-6)
+#     cap  = Set(τ_capture)
+#     out  = Dict{Float64,Vector{Float64}}()
+#     w    = copy(x)
+#     tprev = 0.0
+#     for t in τ_all                       # sorted, > 0
+#         w = expv(t - tprev, L, w; m = m, tol = tol)   # exact for constant A
+#         tprev = t
+#         t in cap && (out[t] = copy(w))
+#     end
+#     return out
+# end
 
 """
 function step_response
