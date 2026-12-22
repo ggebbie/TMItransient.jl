@@ -20,6 +20,53 @@ Incorrect choices can lead to numerical error or instability. We also find      
 
 Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEquation) solver for comparison. Previously, a QNDF method seems to have speedup of about 2x over `ExponentialUtilities`. Some benchmarks include: 90 wall seconds for 100 years, 98 seconds for 2000, 106 for 10k. The exponential algorithm, on the other hand, took 167 sec for 4k.
 
+# Accuracy of the steady-state-shift step response
+
+`step_response` uses the steady-state shift: the singular rows of `L` (surface and mixed-layer points) are dropped with `nonsingular_subset`, the interior is written as `x(t) = xf + dx(t)`, and `dx(t) = exp(t L_interior) dx0` is stepped with `ExponentialUtilities.expv` on a log-spaced grid `τ_sim`. Output is saved only at `τ_capture` (`simulate_capture`).
+
+Test: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 57,514 interior points, capture times up to 4000. The default setup is 500 steps, Krylov size `m = 100`, `tol = 1e-6`. The table gives the maximum difference from that default, in the shifted field (initial size about 1).
+
+| run | time | t ≤ 10 | t = 100 | t = 500 | t = 1000 | t = 2000 | t = 4000 |
+|---|---|---|---|---|---|---|---|
+| 1500 steps, m=100, tol 1e-8 | 311 s | <1e-13 | 5e-13 | 3e-4 | 1.3e-3 | 0.080 | 0.034 |
+| 500 steps, m=200, tol 1e-8 | 295 s | <1e-13 | 5e-14 | 3e-4 | 1.3e-3 | 0.079 | 0.043 |
+| 100 steps, m=100, tol 1e-6 | 22 s | <1e-13 | 2e-4 | 0.010 | 0.13 | 0.11 | 0.024 |
+| 100 steps, m=200, tol 1e-6 | 62 s | <1e-13 | 6e-11 | 3e-4 | 5e-3 | 0.032 | 0.005 |
+
+(The default run itself took about 140 s.)
+
+Findings:
+
+- Early times (t ≤ 100) agree to about 1e-13 or better in every run except the coarse 100-step grid at `m = 100`, which differs by 2e-4 at t = 100. The default is fine there.
+- Late times (t ≥ 500): the two refined runs agree with each other at t = 500–2000 (about 3e-4, 1.3e-3, 0.08), so the default is the less accurate one.
+- There is no converged reference yet. At t = 4000 the two refined runs differ from each other (0.034 vs 0.043), so the late-time answer is uncertain at about the 0.03 level, which is large compared with a shifted field of size about 1.
+- Both refined runs also tightened `tol` from 1e-6 to 1e-8, so the effect of tolerance cannot be separated from step count and Krylov size. Tolerance is probably the main factor.
+- `expv` has no error control within a step, so long steps can be inaccurate without warning.
+
+## Convergence test: tolerance and Krylov size
+
+Same test case, 100-step grid. Differences are maximum differences from a reference run with `m = 400`, `tol = 1e-10` (191 s), in the shifted field.
+
+| run (100-step grid) | time | t = 100 | t = 500 | t = 1000 | t = 2000 | t = 4000 |
+|---|---|---|---|---|---|---|
+| m=200, tol 1e-6 | 61 s | 6e-11 | 6.4e-4 | 6.5e-3 | 0.10 | 0.068 |
+| m=200, tol 1e-8 | 60 s | 6e-11 | 6.4e-4 | 6.5e-3 | 0.10 | 0.068 |
+| m=200, tol 1e-10 | 60 s | 6e-11 | 6.4e-4 | 6.5e-3 | 0.10 | 0.068 |
+| m=300, tol 1e-10 | 117 s | 7e-14 | 6.5e-6 | 4.1e-4 | 8e-3 | 0.037 |
+
+- `tol` has no effect: the three `m = 200` runs agree to every digit and take the same time. `expv` does not use `tol` to control accuracy here, so accuracy is set by `m`.
+- Going from `m = 200` to `m = 300` reduces the errors by 10 to 100 times for t up to 2000, at about twice the cost.
+- Late times are still not converged. At t = 4000 `m = 300` differs from the `m = 400` reference by 0.037, and the reference itself may be off at that level, so it is not a verified truth. (The 2-norm of the shifted field at t = 4000 is 0.92; these are maximum single-point differences, not relative errors.)
+- `norm(dx)` decays monotonically: 204, 188, 147, 95, 58, 17, 0.92 at t = 1, 10, 100, 500, 1000, 2000, 4000.
+
+Decision: the default is now `m = 300` with a 100-step `τ_sim` grid (about 2 minutes for a global step response with capture times up to 4000). The earlier 500-step grid would cost about 5 times as much.
+
+Next steps:
+
+1. Resurrect the QNDF solver for an independent check of the late-time errors.
+2. Try `expv_timestep` with `adaptive = true`, which controls its own error.
+3. Use the few slowest eigenmodes for the late-time tail (t above about 1000).
+
 # To do
 
 - add region to step_response and impulse_response

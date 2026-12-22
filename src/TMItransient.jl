@@ -7,8 +7,6 @@ using NCDatasets
 using TMI
 using Interpolations
 using Statistics
-#using MAT
-#using NaNMath
 using ExponentialUtilities
 #using SparseConnectivityTracer, ADTypes
 
@@ -152,7 +150,7 @@ can compute some statistics on output by providing a function to f
 """
 function step_response(TMIversion,
                        τ_capture;
-                       τ_sim = exp.(range(log(1.0), log(4001.0); length = 500)) .- 1.0,
+                       τ_sim = exp.(range(log(1.0), log(4001.0); length = 100)) .- 1.0,
                        region=:GLOBAL)
 
     #=     3. Steady-state shift: often the simplest
@@ -191,7 +189,7 @@ function step_response(TMIversion,
         maximum(τ_capture) - maximum(τ_sim))
 
     # τ_all = sort!(unique!(vcat(τ_sim, τ_capture))) # capture times are now grid points
-    dx_dict = simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 100, tol = 1e-6)
+    dx_dict = simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 300, tol = 1e-6)
 
     # capture times, in the same sorted/unique form used as keys of dx_dict
     tcap = sort!(unique(Float64.(τ_capture)))
@@ -211,7 +209,7 @@ function step_response(TMIversion,
     return D
 end
 
-function simulate_capture(A, v, τ_sim, τ_capture; m = 100, tol = 1e-6)
+function simulate_capture(A, v, τ_sim, τ_capture; m = 300, tol = 1e-6)
     τ_capture = sort!(unique(Float64.(τ_capture)))
     tend      = last(τ_capture)
 
