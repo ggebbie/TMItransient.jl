@@ -11,7 +11,7 @@ using TMI
     #TMIversion = "modern_90x45x33_unpub12"
 
     @testset "step_response" begin
-        τ_capture= collect(1:1:5)
+        τ_capture= collect(0.1:0.1:0.5)
         D_global = step_response(TMIversion, τ_capture);
         D_natl = step_response(TMIversion, τ_capture, region=:NATL)
 
@@ -43,6 +43,20 @@ using TMI
         @test times == D_global.times
         @test length(gsum) == length(τ_capture)
         @test gsum ≈ [sum(D_global.tracer[k][wet]) for k in eachindex(D_global.times)]
+
+        # EvolvingField convenience methods
+        @testset "EvolvingField methods" begin
+            @test length(D_global) == length(τ_capture)
+            fld = Field(D_global, 2)
+            @test fld isa TMI.Field
+            @test fld.tracer === D_global.tracer[2]
+            @test fld.γ === D_global.γ && fld.name == D_global.name && fld.units == D_global.units
+            @test D_global[end].tracer === D_global.tracer[end]
+            @test length(collect(D_global)) == length(D_global.times)
+            sub = D_global[2:3]
+            @test sub isa EvolvingField && sub.times == D_global.times[2:3]
+            @test_throws BoundsError Field(D_global, length(D_global) + 1)
+        end
 
         # check that global sum of D is increasing through time.
         # should monotonically increase

@@ -55,6 +55,28 @@ struct EvolvingField{T}
     units::String
 end
 
+"""
+    Field(ef::EvolvingField, i::Integer)
+
+Return the `TMI.Field` at time index `i`, with the metadata (`γ`, `name`,
+`longname`, `units`) of `ef` and `tracer = ef.tracer[i]`. The tracer array is
+shared with `ef` (not copied), so mutating it also changes `ef`.
+"""
+function TMI.Field(ef::EvolvingField, i::Integer)
+    checkbounds(ef.tracer, i)
+    return Field(ef.tracer[i], ef.γ, ef.name, ef.longname, ef.units)
+end
+
+# make an EvolvingField behave like a time-indexed collection of Fields
+Base.length(ef::EvolvingField) = length(ef.times)
+Base.size(ef::EvolvingField) = (length(ef),)
+Base.firstindex(ef::EvolvingField) = 1
+Base.lastindex(ef::EvolvingField) = length(ef)
+Base.getindex(ef::EvolvingField, i::Integer) = Field(ef, i)
+Base.getindex(ef::EvolvingField, I::AbstractVector{<:Integer}) =
+    EvolvingField(ef.tracer[I], ef.γ, ef.times[I], ef.name, ef.longname, ef.units)
+Base.iterate(ef::EvolvingField, i::Int = 1) = i > length(ef) ? nothing : (Field(ef, i), i + 1)
+
 # Define these paths by hand so that we don't
 # have to use DrWatson
 pkgdir() = dirname(dirname(pathof(TMItransient)))
