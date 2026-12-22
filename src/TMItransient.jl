@@ -22,7 +22,8 @@ export steady_state,
     #globalmean_stepresponse_with_restoring,
     globalmean_impulseresponse,
     observer,
-    step_response,  delta_response, impulse_response
+    step_response,  delta_response, impulse_response,
+    arrival_time, age_statistics
 
 export datadir, plotsdir, srcdir
 #  read_stepresponse, 
@@ -185,12 +186,12 @@ function step_response(TMIversion,
                        region=:GLOBAL)
 
     xf, xv, i_interior, dx_dict, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, nothing)
-
     return _evolving_field(xf, xv, i_interior, dx_dict, tcap)
 end
 
 # Assemble the EvolvingField from the steady state and the interior anomalies dx(t).
 function _evolving_field(xf, xv, i_interior, dx_dict, tcap)
+
     # duplicate the steady state xf at each capture time
     # (land stays NaN, surface/mixed-layer points stay at their steady values)
     D = EvolvingField([copy(xf.tracer) for _ in tcap],
@@ -632,5 +633,6 @@ include("ordinary_differential_equations.jl")
 include("exponential_utilities.jl")
 include("vintages.jl")
 include("age_distribution.jl")
+include("age_statistics.jl")
 
 end # module
