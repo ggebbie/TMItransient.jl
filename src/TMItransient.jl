@@ -51,6 +51,7 @@ export datadir, plotsdir, srcdir
 struct EvolvingField{T}
     tracer::Vector{Array{T,3}}
     γ::Grid
+    times::AbstractVector
     name::Symbol
     longname::String
     units::String
@@ -196,8 +197,12 @@ function step_response(TMIversion,
 
     # manually-calibrated simulation time grid for TMI.
     τ_sim = exp.(range(log(1.0), log(4001.0); length = 500)) .- 1.0
-    τ_all = sort!(unique!(vcat(τ_sim, τ_capture))) # capture times are now grid points
-    dx_dict = simulate_capture(L_interior, dx0, τ_all, τ_capture; m = 100, tol = 1e-6)
+
+    maximum(τ_capture) > maximum(τ_sim) && println("warning: last step is long: ",
+        maximum(τ_capture) - maximum(τ_sim))
+
+    # τ_all = sort!(unique!(vcat(τ_sim, τ_capture))) # capture times are now grid points
+    dx_dict = simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 100, tol = 1e-6)
 
     # TODO: Take xf and duplicate to make an EvolvingField `D` at the times given in τ_capture
 
