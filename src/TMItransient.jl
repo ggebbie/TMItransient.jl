@@ -117,7 +117,6 @@ function circulation_matrix_with_surface_forcing(TMIversion,
     return L + Lmix + Ldir
 end
 
-
 """
     steady_state(TMIversion, region)
 
@@ -349,12 +348,6 @@ end
 
 return_self(x) = x 
 
-# belongs in TMI
-function volumeweights(γ::TMI.Grid)
-    vfield = TMI.cellvolume(γ)
-    vtmp = vfield.tracer[wet(vfield)]
-    return vtmp./sum(vtmp) # weights for mean
-end
 
 function constant_forcing!(du,u,p)
     # parameter 1: circulation matrix
@@ -576,7 +569,6 @@ function globalmean_stepresponse(TMIversion::String;
     end
 end
 
-#include("global_mean.jl")
 include("ordinary_differential_equations.jl")
 include("exponential_utilities.jl")
 include("vintages.jl")
