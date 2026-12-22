@@ -82,5 +82,53 @@ using Statistics
         @test sum(diff(D_natl_sum) .≥ 0) == length(D_natl.times) - 1
     end
 
+    @testset "impulse_response" begin
+        # scalar: analytic step response D = 1 - exp(-t) has impulse response exp(-t)
+        τ = collect(0.0:0.01:5.0)
+        τ_mid, G = impulse_response(τ, 1 .- exp.(-τ))
+        @test length(G) == length(τ) - 1
+        @test τ_mid ≈ (τ[1:end-1] .+ τ[2:end]) ./ 2
+        @test maximum(abs.(G .- exp.(-τ_mid))) < 1e-4
+        # vector-valued steps (one vector per time)
+        Dv = [[1 - exp(-t), 2 * (1 - exp(-t))] for t in τ]
+        _, Gv = impulse_response(τ, Dv)
+        @test Gv[10] ≈ [G[10], 2 * G[10]]
+        # interpolating method
+        τ_out = collect(0.0:0.1:4.0)
+        τ_out_mid, G_out = impulse_response(τ, 1 .- exp.(-τ), τ_out)
+        @test length(G_out) == length(τ_out) - 1
+        @test maximum(abs.(G_out .- exp.(-τ_out_mid))) < 0.03   # 0.1-year averaging of exp(-t)
+
+        # EvolvingField: include 0.0 so the first interval is kept
+        τ_capture = [0.0, 1.0, 2.0, 5.0, 10.0]
+        D = step_response(TMIversion, τ_capture)
+        G = impulse_response(D)
+        @test G isa EvolvingField
+        @test length(G) == length(D) - 1
+        @test G.times ≈ [0.5, 1.5, 3.5, 7.5]
+        @test G.name == :impulse_response && G.γ === D.γ
+        @test endswith(G.units, "yr⁻¹") && occursin(D.longname, G.longname)
+
+        wet = D.γ.wet
+        Δτ = diff(D.times)
+        Gm = reduce(hcat, [G.tracer[k][wet] for k in eachindex(G.times)])
+        Dm = reduce(hcat, [D.tracer[k][wet] for k in eachindex(D.times)])
+        tol = 1e-6
+        # telescoping: sum of G*Δτ is the total change in D
+        @test maximum(abs.(Gm * Δτ .- (Dm[:, end] .- Dm[:, 1]))) < tol
+        # a step response is monotonic, so the impulse response is non-negative
+        @test all(Gm .≥ -tol)
+        # land stays NaN
+        @test all(isnan, G.tracer[1][.!wet])
+
+        # linearity: mean of the impulse-response field = impulse response of the mean
+        times, gmean = step_response(c -> mean(c), TMIversion, τ_capture)
+        τ_mid, Gmean = impulse_response(times, gmean)
+        @test τ_mid ≈ G.times
+        @test Gmean ≈ [mean(Field(G, k)) for k in eachindex(G.times)]
+
+        @test_throws ArgumentError impulse_response(D[1:1])
+    end
+
 end
 
