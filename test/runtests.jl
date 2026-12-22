@@ -127,6 +127,26 @@ using Statistics
         @test τ_mid ≈ G.times
         @test Gmean ≈ [mean(Field(G, k)) for k in eachindex(G.times)]
 
+
+        # same arguments as step_response: impulse_response(TMIversion, τ_capture)
+        @test_throws ArgumentError impulse_response(TMIversion, [0.0, 1.0, 2.0])   # zero not allowed
+        @test_throws ArgumentError impulse_response(TMIversion, [-1.0, 1.0])
+        @test_throws ArgumentError impulse_response(TMIversion, Float64[])
+        τ_c = [1.0, 2.0, 5.0, 10.0]
+        τ, edges = TMItransient.impulse_edges(vcat(τ_c, 2.0))   # unsorted/duplicate safe
+        @test τ == τ_c
+        @test edges == [0.0, 1.5, 3.5, 7.5, 12.5]
+        Gc = impulse_response(TMIversion, τ_c)
+        @test Gc isa EvolvingField && Gc.times == τ_c && length(Gc) == length(τ_c)
+        # equals differencing the step response at the cell edges
+        Gref = impulse_response(step_response(TMIversion, edges))
+        @test all(Gc.tracer[k][D.γ.wet] ≈ Gref.tracer[k][D.γ.wet] for k in 1:length(τ_c))
+        @test all(all(≥(-1e-6), Gc.tracer[k][D.γ.wet]) for k in 1:length(τ_c))
+        # diagnostic version
+        tg, gmean_c = impulse_response(c -> mean(c), TMIversion, τ_c)
+        @test tg == τ_c
+        @test gmean_c ≈ [mean(Field(Gc, k)) for k in 1:length(τ_c)]
+
         @test_throws ArgumentError impulse_response(D[1:1])
     end
 
