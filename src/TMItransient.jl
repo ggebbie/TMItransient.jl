@@ -19,10 +19,9 @@ export steady_state,
     EvolvingField,
     #globalmean_rampresponse,
     globalmean_stepresponse,
-    observe_stepresponse,
     #globalmean_stepresponse_with_restoring,
     globalmean_impulseresponse,
-    observe_impulseresponse,
+    observer,
     step_response,  delta_response, impulse_response
 
 export datadir, plotsdir, srcdir
@@ -509,56 +508,30 @@ function impulse_response(func::Function, TMIversion, τ_capture; kwargs...)
     return τ, G
 end
 
-#function observe_stepresponse_exponential(L::T{Tf,Ti}, τ, locs, γ) where T where Tf where Ti
-function observe_stepresponse_exponential(L, τ, locs, γ)
-    nfield = size(L, 1)
-    nobs = length(locs)
-    w = Vector(undef,nobs)
-    #w = Vector{SparseVector{Tf,Ti}}(undef,nobs)
-    for i in eachindex(locs)
-      w[i] = interpweights(locs[i], γ)[γ.wet]
-    end
-    return stepresponse_exponential(L, τ; eval_func = observe_fast, args = (Ref(w)))
-end
+"""
+    observer(locs)
 
-function observe_fast(c::Vector, w::Vector)
-    y = Vector{eltype(c)}(undef, length(w))
-    for i in eachindex(w)
-        y[i] = dot(c,w[i])
-    end
-    return y
-end
+Return a function `c -> y` for use with `step_response(func, ...)` or
+`impulse_response(func, ...)`: it takes a `TMI.Field` `c` and returns the vector
+of values of `c` interpolated at the locations `locs`, a vector of
+`(lon, lat, depth)` tuples. The interpolation weights are computed once, on the
+first call. The saved output is then a vector at each time:
 
-function observe_stepresponse(L, τ, locs, γ; alg=:exponential)
-    if alg == :exponential
-        return observe_stepresponse_exponential(L, τ, locs, γ)
-    else
-        error("not implemented")
+    locs = [(200.0, 30.0, 500.0), (320.0, -10.0, 1000.0)]
+    times, y = step_response(observer(locs), TMIversion, τ_capture)
+    times, g = impulse_response(observer(locs), TMIversion, τ_capture)
+
+Note: `TMI.observe` replaces `NaN` in the tracer with zero in place, which is
+fine for the fresh fields given to `func`, but copy a field first if it is shared.
+"""
+function observer(locs)
+    wis = nothing
+    return function (c::TMI.Field)
+        isnothing(wis) && (wis = [TMI.interpindex(loc, c.γ) for loc in locs])
+        return TMI.observe(c, wis, c.γ)
     end
 end
 
-function observe_stepresponse(L, τ, τs, locs, γ; alg=:exponential)
-    if alg == :exponential
-
-        # don't need to simulate for too long, shorten τs
-
-        iend = findlast(x -> x < τ[end], τs)
-        τshort = τs[begin:iend+1] # need one extra value for interpolation
-        
-        DS, τS = observe_stepresponse_exponential(L, τshort, locs, γ)
-
-        # interpolate onto desired temporal grid
-        itp = linear_interpolation(τS, DS)
-        return itp.(τ), τ
-    else
-        error("not implemented")
-    end
-end
-
-function observe_impulseresponse(L, τi, τs, locs, γ; alg = :exponential)
-    D, τd = observe_stepresponse(L, τs, locs, γ; alg=alg)
-    return impulse_response(τd, D, τi)
-end
 
 
 # function global_stepresponse_exponential(L, τ; eval_func = return_self, args = ())
