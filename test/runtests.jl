@@ -100,12 +100,12 @@ using Statistics
         @test maximum(abs.(G_out .- exp.(-τ_out_mid))) < 0.03   # 0.1-year averaging of exp(-t)
 
         # EvolvingField: include 0.0 so the first interval is kept
-        τ_capture = [0.0, 1.0, 2.0, 5.0, 10.0]
+        τ_capture = [0.0, 0.1, 0.2, 0.5, 1.0]
         D = step_response(TMIversion, τ_capture)
         G = impulse_response(D)
         @test G isa EvolvingField
         @test length(G) == length(D) - 1
-        @test G.times ≈ [0.5, 1.5, 3.5, 7.5]
+        @test G.times ≈ [0.05, 0.15, 0.35, 0.75]
         @test G.name == :impulse_response && G.γ === D.γ
         @test endswith(G.units, "yr⁻¹") && occursin(D.longname, G.longname)
 
@@ -132,10 +132,10 @@ using Statistics
         @test_throws ArgumentError impulse_response(TMIversion, [0.0, 1.0, 2.0])   # zero not allowed
         @test_throws ArgumentError impulse_response(TMIversion, [-1.0, 1.0])
         @test_throws ArgumentError impulse_response(TMIversion, Float64[])
-        τ_c = [1.0, 2.0, 5.0, 10.0]
-        τ, edges = TMItransient.impulse_edges(vcat(τ_c, 2.0))   # unsorted/duplicate safe
+        τ_c = [0.1, 0.2, 0.5, 1.0]
+        τ, edges = TMItransient.impulse_edges(vcat(τ_c, 0.2))   # unsorted/duplicate safe
         @test τ == τ_c
-        @test edges == [0.0, 1.5, 3.5, 7.5, 12.5]
+        @test edges ≈ [0.0, 0.15, 0.35, 0.75, 1.25]
         Gc = impulse_response(TMIversion, τ_c)
         @test Gc isa EvolvingField && Gc.times == τ_c && length(Gc) == length(τ_c)
         # equals differencing the step response at the cell edges
