@@ -350,10 +350,6 @@ end
 return_self(x) = x 
 
 # belongs in TMI
-function volumeweighted_mean(c::Vector, γ::TMI.Grid)
-    v = volumeweights(γ)
-    return sum(c.*v)
-end
 function volumeweights(γ::TMI.Grid)
     vfield = TMI.cellvolume(γ)
     vtmp = vfield.tracer[wet(vfield)]

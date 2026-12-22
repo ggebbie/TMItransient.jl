@@ -1,6 +1,7 @@
 [deps]
 ExponentialUtilities = "d4d017d3-3776-5f7e-afef-a10c40355c18"
 Revise = "295af30f-e4ad-537b-8983-00126c2a3abe"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 TMI = "582500f6-28c8-4d8f-aabe-b197735ec1d4"
 TMItransient = "ab8155c7-aa61-46aa-9e27-6244078cebd2"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"

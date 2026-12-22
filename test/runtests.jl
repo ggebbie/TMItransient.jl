@@ -2,6 +2,7 @@ using Revise
 using Test
 using TMItransient
 using TMI 
+using Statistics
 #using Statistics
 # using ExponentialUtilities
 # using LinearAlgebra
@@ -11,7 +12,7 @@ using TMI
     #TMIversion = "modern_90x45x33_unpub12"
 
     @testset "step_response" begin
-        τ_capture= collect(0.1:0.1:0.5)
+        τ_capture= collect(0.01:0.01:0.05)
         D_global = step_response(TMIversion, τ_capture);
         D_natl = step_response(TMIversion, τ_capture, region=:NATL)
 
@@ -60,6 +61,15 @@ using TMI
             str = sprint(show, MIME("text/plain"), D_global)
             @test occursin("start time=$(first(D_global.times))", str)
             @test occursin("to final time=$(last(D_global.times))", str)
+        end
+
+        # volume-weighted global mean using TMI's Statistics.mean(::Field) extension
+        @testset "volume-weighted global mean" begin
+            times, gmean = step_response(c -> mean(c), TMIversion, τ_capture)
+            @test times == D_global.times
+            @test gmean ≈ [mean(Field(D_global, k)) for k in eachindex(D_global.times)]
+            @test all(0 .≤ gmean .≤ 1)
+            @test all(diff(gmean) .≥ 0)
         end
 
         # check that global sum of D is increasing through time.
