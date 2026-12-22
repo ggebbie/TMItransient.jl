@@ -67,6 +67,16 @@ function TMI.Field(ef::EvolvingField, i::Integer)
     return Field(ef.tracer[i], ef.γ, ef.name, ef.longname, ef.units)
 end
 
+function Base.show(io::IO, mime::MIME"text/plain", ef::EvolvingField)
+    summary(io, ef); println(io)
+    isempty(ef.times) && return
+    println(io, "start time=", first(ef.times))
+    show(io, mime, ef[1])
+    println(io)
+    println(io, "to final time=", last(ef.times))
+    show(io, mime, ef[end])
+end
+
 # make an EvolvingField behave like a time-indexed collection of Fields
 Base.length(ef::EvolvingField) = length(ef.times)
 Base.size(ef::EvolvingField) = (length(ef),)

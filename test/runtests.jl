@@ -56,6 +56,10 @@ using TMI
             sub = D_global[2:3]
             @test sub isa EvolvingField && sub.times == D_global.times[2:3]
             @test_throws BoundsError Field(D_global, length(D_global) + 1)
+
+            str = sprint(show, MIME("text/plain"), D_global)
+            @test occursin("start time=$(first(D_global.times))", str)
+            @test occursin("to final time=$(last(D_global.times))", str)
         end
 
         # check that global sum of D is increasing through time.
