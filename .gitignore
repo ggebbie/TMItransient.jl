@@ -6,3 +6,5 @@
 *.mp4
 *.png
 /test/deprecated
+/data
+*~

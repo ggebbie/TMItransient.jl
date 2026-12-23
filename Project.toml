@@ -1,6 +1,6 @@
 name = "TMItransient"
 uuid = "ab8155c7-aa61-46aa-9e27-6244078cebd2"
-version = "0.2.0"
+version = "0.3.0"
 authors = ["G Jake Gebbie <ggebbie@whoi.edu>"]
 
 [deps]
