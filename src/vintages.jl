@@ -1,103 +1,67 @@
-
-"""
-    function vintagedistribution(t₀,tf,Δ,τ,tmodern=2022,interp="linear")
-
-    percentage of water in the modern ocean
-    from a vintage defined by the calendar year interval
-    t₀ [cal yr CE] => tf [cal yr CE]
-
-# Arguments
-- `t₀`: Starting calendar year of vintage, e.g., 1450 CE
-- `tf`: final calendar year of vintage, e.g., 1850 CE
-- `Δ::Vector{Field}`: Step function response
-- `τ = Vector{Float64}`: time lags associated with step response
-- `tmodern=2022`: modern calendar year
-- `interp=linear`: or can be "spline"
-# Output
-- `g::Field`: 3D distribution of vintage contribution
-
-# Warning
-- should be a way to make Δ argument more general (more types)
-"""
-function vintage_distribution(TMIversion::String,
-    t₀,
-    tf;
-    τ=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
-    τdirichlet=0.05,
-    τmixedlayer=0.1,
-    tmodern=2025,
-    alg=:exponential)
-
-    Ltot = circulation_matrix_with_surface_forcing(TMIversion,
-        τmixedlayer,
-        τdirichlet)
-
-    # need to handle time stamps here?
-    return globalmean_stepresponse(Ltot, τ, γ)
+# Tracer array of the evolving field `D` at time `t`: exact if `t` is one of the saved
+# times, otherwise linear interpolation between the neighbouring times.
+function tracer_at_time(D::EvolvingField, t)
+    τ = D.times
+    (first(τ) - sqrt(eps(Float64)) <= t <= last(τ) + sqrt(eps(Float64))) ||
+        throw(ArgumentError("time $t is outside the saved times $(first(τ)) to $(last(τ))"))
+    k = searchsortedfirst(τ, t - sqrt(eps(Float64)))   # first saved time ≥ t (within round-off)
+    k = min(k, length(τ))
+    isapprox(τ[k], t; atol = sqrt(eps(Float64))) && return D.tracer[k]
+    w = (t - τ[k-1]) / (τ[k] - τ[k-1])
+    return (1 - w) .* D.tracer[k-1] .+ w .* D.tracer[k]
 end
 
-function vintage_distribution(t₀, tf, Δ, τ; tmodern=2025, interp="linear")
+# lags (years before `tmodern`) of the vintage that left the surface between calendar years t₀ and tf
+function vintage_lags(t₀, tf, tmodern)
+    t₀ < tf || throw(ArgumentError("need t₀ < tf (calendar years), got $t₀ and $tf"))
+    tf <= tmodern || throw(ArgumentError("tf = $tf is after tmodern = $tmodern"))
+    return Float64(tmodern - tf), Float64(tmodern - t₀)    # (τf, τ₀), τ₀ = Inf if t₀ = -Inf
+end
 
-    τ₀ = tmodern - t₀ # transfer starting cal year to equivalent lag
-    τf = tmodern - tf # end year
+"""
+    vintage_distribution(D::EvolvingField, t₀, tf; tmodern = 2025, xf = nothing)
 
-    # get interpolation object
-    if interp == "linear"
-        itp = linear_interpolation(τ, Δ)
-    elseif interp == "spline"
-        println("warning: not implemented yet for type Field")
-        itp = interpolate(τ, Δ, FritschCarlsonMonotonicInterpolation())
-    end
-    
-    if isinf(t₀)
-        # we know that CDF(τ=Inf) = 1.
-        # return g = ones(Δ[1].γ) - interp_linear(τf)
-        return g = ones(Δ[1].γ) - itp(τf)
+Fraction of the water at each point that left the source region's surface
+during the calendar years `t₀` to `tf` (CE), from a step response `D`. A vintage
+is a range of ages: water that left the surface in `[t₀, tf]` has, in
+`tmodern`, an age between `tmodern - tf` and `tmodern - t₀`, so its fraction is
+the difference of the step response between those two lags,
+`D(tmodern - t₀) - D(tmodern - tf)`.
+
+`D` must have saved times covering the lags (linear interpolation is used
+between saved times). Use `t₀ = -Inf` for all water older than `tf`: this needs
+the steady state `xf` (a `Field`), since the fraction is `xf - D(tmodern - tf)`.
+Returns a `TMI.Field`.
+"""
+function vintage_distribution(D::EvolvingField, t₀, tf; tmodern = 2025, xf = nothing)
+    τf, τ₀ = vintage_lags(t₀, tf, tmodern)
+    if isinf(τ₀)
+        isnothing(xf) && throw(ArgumentError("t₀ = -Inf requires the steady state xf"))
+        tracer = xf.tracer .- tracer_at_time(D, τf)
     else
-        #return g = interp_linear(τ₀) - interp_linear(τf)
-        # println("mean last delta ", mean(last(Δ)))
-        # println("mean first delta ", mean(first(Δ)))
-        
-        # println("end ", mean(itp(τf)))
-        # println("begin ", mean(itp(τ₀)))
-        # println("end ", mean(itp(τf)))
-        # println("begin ", τ₀)
-        # println(τ)
-        # println("end ", τf)
-        return g = itp(τ₀) - itp(τf)
+        tracer = tracer_at_time(D, τ₀) .- tracer_at_time(D, τf)
     end
+    return TMI.Field(tracer, D.γ, :vintage,
+        "fraction of water in the $t₀ to $tf CE vintage from " * D.longname, "none")
 end
 
-# default to vintages defined by GLOBAL sea surface
-function vintage_distribution(TMIversion,
-    γ::TMI.Grid,
-    L,
-    B,
-    t₀,
-    tf;
-    tmodern= 2025,
-    region = "GLOBAL")
+"""
+    vintage_distribution(TMIversion, t₀, tf; tmodern = 2025, region = :GLOBAL, τ_sim)
 
-    τ₀ = tmodern - t₀ # transfer starting cal year to equivalent lag
-    #τf = tmodern - tf # end year
-
-    b = TMI.surfaceregion(TMIversion,region)
-    #c₀ = B * vec(b)
-
-    # exponential ODE solver, so give default timestepping with good time grid.
-    # needs to start at zero with small time step
-    # insert t₀ in order
-    #τsimulate = vcat(0:0.1:10,11:10000)
-    τsimulate = vcat(0:0.01:1.0,1.01:0.1:10,11:4000)
-
-    # this code is explicitly made for exponential solver
-    println("tau simulate ",τsimulate)
-    Δ, τ = step_response(TMIversion,
-        b,
-        γ,
-        L,
-        B,
-        τsimulate,
-        alg=:exponential)
-    return vintage_distribution(t₀, tf, Δ, τ, tmodern = tmodern)
+Fraction of the water at each point that left the surface of `region` during
+the calendar years `t₀` to `tf` CE, as seen in the year `tmodern`. Only the two
+lags `tmodern - tf` and `tmodern - t₀` are captured from `step_response`; the
+vintage is the difference of the step response between them. Use `t₀ = -Inf`
+for everything older than `tf`. The surface and mixed layer are at steady
+state from `t = 0`, so their fraction is 0 for any vintage with `tf < tmodern`.
+"""
+function vintage_distribution(TMIversion::AbstractString, t₀, tf;
+                              tmodern = 2025,
+                              τ_sim = exp.(range(log(1.0), log(4001.0); length = 100)) .- 1.0,
+                              region = :GLOBAL)
+    τf, τ₀ = vintage_lags(t₀, tf, tmodern)
+    lags = isinf(τ₀) ? [τf] : [τf, τ₀]
+    xf, xv, i_interior, dx_dict, tcap = _step_response(TMIversion, lags, τ_sim, region, nothing)
+    D = _evolving_field(xf, xv, i_interior, dx_dict, tcap)
+    return vintage_distribution(D, t₀, tf; tmodern = tmodern, xf = xf)
 end
