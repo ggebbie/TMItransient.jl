@@ -277,5 +277,43 @@ using Statistics
         @test isnan(TMItransient.mean_age_from_impulse(G, xlow).tracer[iwet[3]])
     end
 
+    @testset "vintage_distribution" begin
+        tmodern = 2025
+        # input checks happen before the expensive calculation
+        @test_throws ArgumentError vintage_distribution(TMIversion, 2020, 2015; tmodern = tmodern)  # t₀ ≥ tf
+        @test_throws ArgumentError vintage_distribution(TMIversion, 2020, 2030; tmodern = tmodern)  # after tmodern
+
+        # one step response, saved at lags 0, 0.4, 0.5, 0.6 and 1 year, shared by the checks below
+        D = step_response(TMIversion, [0.0, 0.4, 0.5, 0.6, 1.0])
+        wet = D.γ.wet
+        D0, D04, D05, D06, D1 = (D.tracer[k][wet] for k in 1:5)
+
+        # a vintage is the difference of the step response at the two lags
+        g = vintage_distribution(D, 2024, 2024.5; tmodern = tmodern)     # lags 0.5 and 1
+        @test g isa TMI.Field && g.name == :vintage
+        @test g.tracer[wet] ≈ D1 .- D05
+        @test all(-1e-6 .≤ g.tracer[wet] .≤ 1 + 1e-6)
+        @test all(isnan, g.tracer[.!wet])
+        # the one-call version (runs its own step response with only two lags captured) agrees
+        g_one = vintage_distribution(TMIversion, 2024, 2024.5; tmodern = tmodern)
+        @test g_one.tracer[wet] ≈ g.tracer[wet]
+
+        # interpolation between saved times is linear: lag 0.45 is halfway between 0.4 and 0.5
+        gi = vintage_distribution(D, 2024, 2024.55; tmodern = tmodern)
+        @test gi.tracer[wet] ≈ D1 .- (D04 .+ D05) ./ 2
+        @test_throws ArgumentError vintage_distribution(D, 2000, 2020; tmodern = tmodern)  # lag 25 not saved
+
+        # the vintages partition the water: [-Inf, 2024] + [2024, 2024.5] + [2024.5, 2025] = xf - D(0),
+        # where D(0) = xf at the surface and mixed layer (already at steady state at t = 0) and 0 elsewhere
+        g_old = vintage_distribution(TMIversion, -Inf, 2024; tmodern = tmodern)
+        g_new = vintage_distribution(D, 2024.5, 2025; tmodern = tmodern)  # lags 0 and 0.5
+        @test g_new.tracer[wet] ≈ D05 .- D0
+        @test all(-1e-6 .≤ g_old.tracer[wet] .≤ 1 + 1e-6)
+        total = g_old.tracer[wet] .+ g.tracer[wet] .+ g_new.tracer[wet]
+        @test total ≈ 1 .- D0  atol = 1e-5          # xf = 1 for the global region
+        @test any(D0 .== 0) && any(D0 .== 1)         # both interior and surface points are exercised
+        @test_throws ArgumentError vintage_distribution(D, -Inf, 2024; tmodern = tmodern)  # needs xf
+    end
+
 end
 
