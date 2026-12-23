@@ -23,7 +23,7 @@ export steady_state,
     globalmean_impulseresponse,
     observer,
     step_response,  delta_response, impulse_response,
-    arrival_time, age_statistics
+    arrival_time, age_statistics, mean_age_from_impulse
 
 export datadir, plotsdir, srcdir
 #  read_stepresponse, 
@@ -634,5 +634,6 @@ include("exponential_utilities.jl")
 include("vintages.jl")
 include("age_distribution.jl")
 include("age_statistics.jl")
+include("mean_age.jl")
 
 end # module
