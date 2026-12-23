@@ -8,6 +8,48 @@
 Transient simulations using the TMI circulation matrix. This Julia package builds upon 
 the package [TMI.jl](https://github.com/ggebbie/TMI.jl).
 
+# Usage
+
+All times are in years. Every function takes a TMI version string, the capture times `τ_capture` at which results are saved, and the keywords `region` (a TMI surface region, default `:GLOBAL`) and `τ_sim` (the solver's time grid, normally left at its default).
+
+```julia
+using TMItransient, TMI, Statistics
+TMIversion = "modern_90x45x33_GH10_GH12"
+
+# Step response: the response to "turning on" the surface of a region.
+# Returns an EvolvingField (a time series of TMI Fields) saved at τ_capture.
+D = step_response(TMIversion, [0.0, 1.0, 10.0, 100.0]; region = :GLOBAL)
+D.times            # [0.0, 1.0, 10.0, 100.0]
+Field(D, 2)        # the TMI.Field at the second time (also D[2], D[end], D[2:3], or `for c in D`)
+
+# Save only a diagnostic of the field at each capture time, not the fields themselves.
+times, gmean = step_response(TMIversion, [1.0, 10.0, 100.0]) do c
+    mean(c)        # volume-weighted global mean, from TMI's `mean(::Field)`
+end
+
+# Values at locations, a vector of (lon, lat, depth) at each time
+locs = [(200.0, 30.0, 500.0), (320.0, -10.0, 1000.0)]
+times, y = step_response(observer(locs), TMIversion, [1.0, 10.0, 100.0])
+
+# Impulse response: the time derivative of the step response (cell averages around each
+# capture time). Capture times must be positive. Works with a diagnostic function too.
+G = impulse_response(TMIversion, [1.0, 10.0, 100.0])
+times, g = impulse_response(observer(locs), TMIversion, [1.0, 10.0, 100.0])
+
+# Age statistics: when the step response reaches 10%, 50% and 90% of its steady state.
+# τ_capture should run to equilibrium, ideally log-spaced.
+stats = age_statistics(TMIversion, 10 .^ range(-1, 3.5, length = 40))
+stats.t10, stats.t50, stats.t90        # TMI Fields, in years
+
+# Mean age from the impulse response (compare with TMI.meanage)
+a = mean_age_from_impulse(TMIversion, 10 .^ range(-2, log10(5000), length = 100))
+
+# Fraction of the water in a vintage: left the surface between two calendar years
+g = vintage_distribution(TMIversion, 1450, 1850; tmodern = 2025)   # use -Inf for "everything older"
+```
+
+Long capture times are expensive (a step response out to 4000 years takes about 2 minutes), so the examples above are best run with short times first. See the accuracy sections below for the solver settings.
+
 # ExponentialUtilities
 
 The gold standard for Julia is to use the `OrdinaryDifferentialEquations` package, but that package introduced a bug into this package after version 6.33.3. It is also a heavy dependency. Here we have implemented an algorithm with `ExponentialUtilities` to get around these two issues.
