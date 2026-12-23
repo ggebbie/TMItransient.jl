@@ -133,11 +133,6 @@ Setup: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 100 log-spaced capture tim
 
 The first two rows are from an earlier version of the code and no longer exist in it; they are kept for comparison. The current version has a slightly worse median error but a better 95th percentile and a much smaller maximum. It also gives exactly zero at the surface and mixed layer, where the earlier correction was undefined (0/0). With the current version the mean age at the compared points is 351.2 years against 350.5 years from `TMI.meanage`.
 
-# To do
-
-- add region to step_response and impulse_response
-- use underscores in some function names 
-
 # Package setup
 
 This package was setup with PkgTemplates.jl. 
