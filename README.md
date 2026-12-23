@@ -24,6 +24,8 @@ Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEq
 
 `step_response` uses the steady-state shift: the singular rows of `L` (surface and mixed-layer points) are dropped with `nonsingular_subset`, the interior is written as `x(t) = xf + dx(t)`, and `dx(t) = exp(t L_interior) dx0` is stepped with `ExponentialUtilities.expv` on a log-spaced grid `τ_sim`. Output is saved only at `τ_capture` (`simulate_capture`).
 
+Script: `test/offline/step_response_accuracy.jl` (about 15 minutes, `julia --project=. test/offline/step_response_accuracy.jl`).
+
 Test: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 57,514 interior points, capture times up to 4000. The default setup is 500 steps, Krylov size `m = 100`, `tol = 1e-6`. The table gives the maximum difference from that default, in the shifted field (initial size about 1).
 
 | run | time | t ≤ 10 | t = 100 | t = 500 | t = 1000 | t = 2000 | t = 4000 |
@@ -44,6 +46,8 @@ Findings:
 - `expv` has no error control within a step, so long steps can be inaccurate without warning.
 
 ## Convergence test: tolerance and Krylov size
+
+Script: `test/offline/step_response_convergence.jl` (about 8 minutes, `julia --project=. test/offline/step_response_convergence.jl`).
 
 Same test case, 100-step grid. Differences are maximum differences from a reference run with `m = 400`, `tol = 1e-10` (191 s), in the shifted field.
 
