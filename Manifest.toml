@@ -2,7 +2,7 @@
 
 julia_version = "1.12.5"
 manifest_format = "2.0"
-project_hash = "74a915652acb115376affa410d2ce202b95c09ef"
+project_hash = "53f03d982b691c043ee25290caf7bc08f5393556"
 
 [[deps.ADTypes]]
 git-tree-sha1 = "f7304359109c768cf32dc5fa2d371565bb63b68a"
@@ -853,22 +853,6 @@ git-tree-sha1 = "17275485f373e6673f7e7f97051f703ed5b15b20"
 uuid = "85a6dd25-e78a-55b7-8502-1745935b8125"
 version = "0.2.4"
 
-[[deps.PreallocationTools]]
-deps = ["Adapt", "ArrayInterface", "PrecompileTools"]
-git-tree-sha1 = "dc8d6bde5005a0eac05ae8faf1eceaaca166cfa4"
-uuid = "d236fae5-4411-538c-8e31-a6e3d9e00b46"
-version = "1.1.2"
-
-    [deps.PreallocationTools.extensions]
-    PreallocationToolsForwardDiffExt = "ForwardDiff"
-    PreallocationToolsReverseDiffExt = "ReverseDiff"
-    PreallocationToolsSparseConnectivityTracerExt = "SparseConnectivityTracer"
-
-    [deps.PreallocationTools.weakdeps]
-    ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
-    ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
-    SparseConnectivityTracer = "9f842d2f-2579-4b1d-911e-f412cf18a3f5"
-
 [[deps.PrecompileTools]]
 deps = ["Preferences"]
 git-tree-sha1 = "07a921781cab75691315adc645096ed5e370cb77"
@@ -1089,7 +1073,7 @@ version = "0.3.7"
     Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [[deps.TMItransient]]
-deps = ["ExponentialUtilities", "Interpolations", "LinearAlgebra", "NCDatasets", "PreallocationTools", "Statistics", "TMI"]
+deps = ["ExponentialUtilities", "Interpolations", "LinearAlgebra", "Statistics", "TMI"]
 path = "."
 uuid = "ab8155c7-aa61-46aa-9e27-6244078cebd2"
 version = "0.2.0"

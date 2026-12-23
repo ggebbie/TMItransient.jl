@@ -1,20 +1,16 @@
 module TMItransient
 
-#using OrdinaryDiffEq
-using PreallocationTools
 using LinearAlgebra
-using NCDatasets
 using TMI
 using Interpolations
 using Statistics
 using ExponentialUtilities
+# using NCDatasets
+#using OrdinaryDiffEq
+# using PreallocationTools
 #using SparseConnectivityTracer, ADTypes
 
-# export readopt, ces_ncwrite,
-
 export steady_state,
-    # varying!,
-    # setupODE, setupODE_nojac, s_array,
     vintage_distribution, 
     EvolvingField,
     observer,
@@ -26,9 +22,6 @@ export steady_state,
     datadir,
     plotsdir,
     srcdir
-#  read_stepresponse, 
-#  deltaresponse, taudeltaresponse,
-#  stability_check,
 
 """
     struct EvolvingField
@@ -451,9 +444,9 @@ function observer(locs)
     end
 end
 
-include("ordinary_differential_equations.jl")
 include("vintages.jl")
 include("age_statistics.jl")
 include("mean_age.jl")
+# include("ordinary_differential_equations.jl")
 
 end # module
