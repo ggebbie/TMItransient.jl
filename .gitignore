@@ -5,3 +5,10 @@
 *.gif
 *.mp4
 *.png
+/test/deprecated
+/src/deprecated
+/data
+*~
+#*
+.dir-locals.el
+docs/Manifest.toml

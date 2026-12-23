@@ -1,4 +1,3 @@
-# testing past version of docs
 using TMItransient
 using Documenter
 
@@ -7,7 +6,7 @@ DocMeta.setdocmeta!(TMItransient, :DocTestSetup, :(using TMItransient); recursiv
 makedocs(;
     modules=[TMItransient],
     authors="G Jake Gebbie",
-    repo="https://github.com/ggebbie/TMItransient.jl/blob/{commit}{path}#{line}",
+    repo=Documenter.Remotes.GitHub("ggebbie", "TMItransient.jl"),
     sitename="TMItransient.jl",
     format=Documenter.HTML(;
         prettyurls=get(ENV, "CI", "false") == "true",

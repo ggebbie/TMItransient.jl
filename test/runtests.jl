@@ -1,248 +1,319 @@
-using TMItransient, TMI 
+using Revise
 using Test
+using TMItransient
+using TMI 
 using Statistics
+#using Statistics
+# using ExponentialUtilities
+# using LinearAlgebra
 
 @testset "TMItransient.jl" begin
-    # Write your tests here.
-    
     TMIversion = "modern_90x45x33_GH10_GH12"
-    #TMIversion = "modern_180x90x33_GH10_GH12"
     #TMIversion = "modern_90x45x33_unpub12"
-    
-    A, Alu, γ, TMIfile, L, B = config(TMIversion);
 
-    # compare g, g2 at N random points
-    N = 2
-    # get random locations that are wet (ocean)
-    locs = [wetlocation(γ) for i in 1:N]
-    
+    @testset "step_response" begin
+        τ_capture= collect(0.01:0.01:0.05)
+        D_global = step_response(TMIversion, τ_capture);
+        D_natl = step_response(TMIversion, τ_capture, region=:NATL)
 
-    @testset "watermass_stepresponse" begin
-        using LinearAlgebra
+        tol = 1e-6   # expv has no per-step error control, allow small numerical noise
+        wet = D_global.γ.wet
+        G = reduce(hcat, [D_global.tracer[k][wet] for k in eachindex(D_global.times)]) # n × T
+        N = reduce(hcat, [D_natl.tracer[k][wet]   for k in eachindex(D_natl.times)])
 
-        # read a water-mass surface patch from these choices
-        list = TMI.regionlist()
+        # times are saved correctly
+        @test D_global.times == Float64.(τ_capture)
+        @test D_natl.times == Float64.(τ_capture)
 
-        # choose water mass (i.e., surface patch) of interest
-        region = list[1]
-        #tspan = (0.0, 5.0)
-        τ = 0:3
-        # replace with function call
-        # add alg=QNDF() as optional argument
+        # D elements are bounded by 0 and 1 (land is excluded by using wet points)
+        @test !any(isnan, G) && !any(isnan, N)
+        @test all(-tol .≤ G .≤ 1 + tol)
+        @test all(-tol .≤ N .≤ 1 + tol)
 
-        @time D̄ = globalmean_stepresponse(TMIversion,region,γ,L,B,τ) # CDF
+        # time series at every wet point is monotonically increasing
+        @test all(diff(G, dims = 2) .≥ -tol)
+        @test all(diff(N, dims = 2) .≥ -tol)
 
+        # D_global is everywhere larger or equal to D_natl
+        @test all(G .- N .≥ -tol)
+
+        # diagnostic version: only func(field) is saved at the capture times
+        times, gsum = step_response(TMIversion, τ_capture) do c
+            sum(c.tracer[c.γ.wet])
+        end
+        @test times == D_global.times
+        @test length(gsum) == length(τ_capture)
+        @test gsum ≈ [sum(D_global.tracer[k][wet]) for k in eachindex(D_global.times)]
+
+        # EvolvingField convenience methods
+        @testset "EvolvingField methods" begin
+            @test length(D_global) == length(τ_capture)
+            fld = Field(D_global, 2)
+            @test fld isa TMI.Field
+            @test fld.tracer === D_global.tracer[2]
+            @test fld.γ === D_global.γ && fld.name == D_global.name && fld.units == D_global.units
+            @test D_global[end].tracer === D_global.tracer[end]
+            @test length(collect(D_global)) == length(D_global.times)
+            sub = D_global[2:3]
+            @test sub isa EvolvingField && sub.times == D_global.times[2:3]
+            @test_throws BoundsError Field(D_global, length(D_global) + 1)
+
+            str = sprint(show, MIME("text/plain"), D_global)
+            @test occursin("start time=$(first(D_global.times))", str)
+            @test occursin("to final time=$(last(D_global.times))", str)
+        end
+
+        # volume-weighted global mean using TMI's Statistics.mean(::Field) extension
+        @testset "volume-weighted global mean" begin
+            times, gmean = step_response(c -> mean(c), TMIversion, τ_capture)
+            @test times == D_global.times
+            @test gmean ≈ [mean(Field(D_global, k)) for k in eachindex(D_global.times)]
+            @test all(0 .≤ gmean .≤ 1)
+            @test all(diff(gmean) .≥ 0)
+        end
+
+        # check that global sum of D is increasing through time.
         # should monotonically increase
-        @test sum(diff(D̄) .≥ 0) == length(D̄) - 1
-
-        Ḡ,tḠ = globalmean_impulseresponse(TMIversion,region,γ,L,B,τ,alg=:centered)
-        
-        # Ḡ should be non-negative
-        @test sum(Ḡ .≥ 0) == length(Ḡ)
-
-        # Ḡ should add to something less than unity
-        @test sum(Ḡ) ≤ 1.0
-
-        # compare to reading same thing from MATLAB output.
-        # Δ,τmat = read_stepresponse()
-
-        # # relative difference between MATLAB and Julia computations
-        # for tt in 2:3
-        #     ϵ = 100*abs(mean(Δ[tt]) - D̄[tt])./(mean(Δ[tt]) + D̄[tt])
-        #     println("percent difference is ",ϵ)
-        #     @test ϵ < 1.0 # percent
-        # end
-        
+        D_global_sum = [sum(D_global.tracer[t][D_global.γ.wet])
+                       for t in eachindex(D_global.times)]
+        D_natl_sum = [sum(D_natl.tracer[t][D_natl.γ.wet])
+                       for t in eachindex(D_natl.times)]
+        @test sum(diff(D_global_sum) .≥ 0) == length(D_global.times) - 1
+        @test sum(diff(D_natl_sum) .≥ 0) == length(D_natl.times) - 1
     end
 
-    region = "GLOBAL"
-    b = TMI.surfaceregion(TMIversion, region)
+    @testset "impulse_response" begin
+        # scalar: analytic step response D = 1 - exp(-t) has impulse response exp(-t)
+        τ = collect(0.0:0.01:5.0)
+        τ_mid, G = impulse_response(τ, 1 .- exp.(-τ))
+        @test length(G) == length(τ) - 1
+        @test τ_mid ≈ (τ[1:end-1] .+ τ[2:end]) ./ 2
+        @test maximum(abs.(G .- exp.(-τ_mid))) < 1e-4
+        # vector-valued steps (one vector per time)
+        Dv = [[1 - exp(-t), 2 * (1 - exp(-t))] for t in τ]
+        _, Gv = impulse_response(τ, Dv)
+        @test Gv[10] ≈ [G[10], 2 * G[10]]
+        # interpolating method
+        τ_out = collect(0.0:0.1:4.0)
+        τ_out_mid, G_out = impulse_response(τ, 1 .- exp.(-τ), τ_out)
+        @test length(G_out) == length(τ_out) - 1
+        @test maximum(abs.(G_out .- exp.(-τ_out_mid))) < 0.03   # 0.1-year averaging of exp(-t)
 
-    @testset "stepresponse" begin
-        τ = 0:2
+        # EvolvingField: include 0.0 so the first interval is kept
+        τ_capture = [0.0, 0.1, 0.2, 0.5, 1.0]
+        D = step_response(TMIversion, τ_capture)
+        G = impulse_response(D)
+        @test G isa EvolvingField
+        @test length(G) == length(D) - 1
+        @test G.times ≈ [0.05, 0.15, 0.35, 0.75]
+        @test G.name == :impulse_response && G.γ === D.γ
+        @test endswith(G.units, "yr⁻¹") && occursin(D.longname, G.longname)
 
-        #this should have the same result as globalmean_stepresponse 
-        @time D̄_new = stepresponse(TMIversion, b, γ, L, B, τ, eval_func = mean) #103s
-        @time D̄_old = globalmean_stepresponse(TMIversion,region,γ,L,B,τ) # CDF
+        wet = D.γ.wet
+        Δτ = diff(D.times)
+        Gm = reduce(hcat, [G.tracer[k][wet] for k in eachindex(G.times)])
+        Dm = reduce(hcat, [D.tracer[k][wet] for k in eachindex(D.times)])
+        tol = 1e-6
+        # telescoping: sum of G*Δτ is the total change in D
+        @test maximum(abs.(Gm * Δτ .- (Dm[:, end] .- Dm[:, 1]))) < tol
+        # a step response is monotonic, so the impulse response is non-negative
+        @test all(Gm .≥ -tol)
+        # land stays NaN
+        @test all(isnan, G.tracer[1][.!wet])
 
-        #D̄[1] won't match because original method sets it to 0 and I don't 
-        @test sum(D̄_new[2:3] .== D̄_old[2:3]) == 2 # 105
+        # linearity: mean of the impulse-response field = impulse response of the mean
+        times, gmean = step_response(c -> mean(c), TMIversion, τ_capture)
+        τ_mid, Gmean = impulse_response(times, gmean)
+        @test τ_mid ≈ G.times
+        @test Gmean ≈ [mean(Field(G, k)) for k in eachindex(G.times)]
 
-        #get output in Field type 
-        @time D̄_new_allout = stepresponse(TMIversion, b, γ, L, B, τ) #103s
 
-        #use synthetic observations to grab some random wet points to observe 
-        #N = 10
-        #locs = [wetlocation(γ) for i in 1:N]
-        D̄_observed = stepresponse(TMIversion, b, γ, L, B, τ, eval_func = observe, args = (locs, γ)) 
+        # same arguments as step_response: impulse_response(TMIversion, τ_capture)
+        @test_throws ArgumentError impulse_response(TMIversion, [0.0, 1.0, 2.0])   # zero not allowed
+        @test_throws ArgumentError impulse_response(TMIversion, [-1.0, 1.0])
+        @test_throws ArgumentError impulse_response(TMIversion, Float64[])
+        τ_c = [0.1, 0.2, 0.5, 1.0]
+        τ, edges = TMItransient.impulse_edges(vcat(τ_c, 0.2))   # unsorted/duplicate safe
+        @test τ == τ_c
+        @test edges ≈ [0.0, 0.15, 0.35, 0.75, 1.25]
+        Gc = impulse_response(TMIversion, τ_c)
+        @test Gc isa EvolvingField && Gc.times == τ_c && length(Gc) == length(τ_c)
+        # equals differencing the step response at the cell edges
+        Gref = impulse_response(step_response(TMIversion, edges))
+        @test all(Gc.tracer[k][D.γ.wet] ≈ Gref.tracer[k][D.γ.wet] for k in 1:length(τ_c))
+        @test all(all(≥(-1e-6), Gc.tracer[k][D.γ.wet]) for k in 1:length(τ_c))
+        # diagnostic version
+        tg, gmean_c = impulse_response(c -> mean(c), TMIversion, τ_c)
+        @test tg == τ_c
+        @test gmean_c ≈ [mean(Field(Gc, k)) for k in 1:length(τ_c)]
 
-        #I'm pretty sure globalmean_impulseresponse is generic enough to work with any of my D̄
-        #turns out it works for all of them besides the one that is Field type (number 3). We'd have to define division in order for that to work. Also looks like there's an issue with subtraction? 
-        for (i, d) in enumerate([D̄_new, D̄_old, D̄_new_allout, D̄_observed])
-            try
-                globalmean_impulseresponse(d, τ, alg = :centered)
-            catch
-                println("impulseresponse doesn't work for D̄ number: " * string(i))
-            end   
+        @test_throws ArgumentError impulse_response(D[1:1])
+    end
+
+    @testset "observer (vector-valued diagnostics)" begin
+        import Random
+        Random.seed!(1)
+        γ = config(TMIversion, compute_lu = false)[3]
+        locs = [TMI.wetlocation(γ) for _ in 1:3]
+        τ_c = [0.1, 0.2, 0.5, 1.0]
+
+        # vector output at each time: one value per location
+        times, y = step_response(observer(locs), TMIversion, τ_c)
+        @test times == τ_c
+        @test length(y) == length(τ_c) && all(length(v) == length(locs) for v in y)
+        @test all(all(-1e-6 .≤ v .≤ 1 + 1e-6) for v in y)
+        # step response at a point is non-decreasing
+        @test all(all(y[k+1] .- y[k] .≥ -1e-6) for k in 1:length(y)-1)
+
+        # agrees with observing the saved EvolvingField (copy: TMI.observe edits NaN in place)
+        D = step_response(TMIversion, τ_c)
+        y2 = [TMI.observe(TMI.Field(copy(D.tracer[k]), D.γ, D.name, D.longname, D.units), locs, D.γ)
+              for k in eachindex(D.times)]
+        @test y ≈ y2
+
+        # impulse response with vector output: one value per location, at τ_capture
+        tg, g = impulse_response(observer(locs), TMIversion, τ_c)
+        @test tg == τ_c
+        @test length(g) == length(τ_c) && all(length(v) == length(locs) for v in g)
+        @test all(all(≥(-1e-6), v) for v in g)
+    end
+
+    @testset "age statistics" begin
+        # core routine on an analytic step response D = xss (1 - exp(-t/τ)): t_p = -τ log(1 - p)
+        τ_e = [0.5, 2.0, 10.0]
+        xss = [1.0, 0.5, 0.8]
+        times = vcat(0.0, exp.(range(log(0.01), log(100.0); length = 4000)))
+        X = [xss[i] * (1 - exp(-t / τ_e[i])) for i in 1:3, t in times]
+        for p in (0.1, 0.5, 0.9)
+            @test TMItransient.arrival_time(times, X, xss, p) ≈ -τ_e .* log(1 - p)  rtol = 1e-3
+        end
+        # NaN conventions: tiny steady state, never reached, surface point already at steady state
+        Xc = vcat(X, reshape(fill(0.3, length(times)), 1, :), reshape(0.3 .* (1 .- exp.(-times ./ 1e4)), 1, :),
+                  reshape(fill(1e-9, length(times)), 1, :))
+        xc = vcat(xss, 0.3, 0.3, 1e-9)
+        tc = TMItransient.arrival_time(times, Xc, xc, 0.5)
+        @test tc[4] == 0.0          # at steady state from t = 0
+        @test isnan(tc[5])          # not reached within the record
+        @test isnan(tc[6])          # steady state below xmin
+        @test_throws ArgumentError TMItransient.arrival_time(times, X, xss, 1.5)
+
+        # TMI step response: t10 ≤ t50 ≤ t90, surface at 0, interpolation brackets the target
+        τ_a = [0.05, 0.1, 0.2, 0.5, 1.0, 2.0]
+        stats = age_statistics(TMIversion, τ_a)
+        @test keys(stats) == (:t10, :t50, :t90)
+        @test stats.t10 isa TMI.Field && stats.t10.name == :t10 && stats.t10.units == "yr"
+        wet = stats.t10.γ.wet
+        t10, t50, t90 = (stats[k].tracer[wet] for k in (:t10, :t50, :t90))
+        @test count(==(0.0), t10) > 0                      # surface points are at steady state at t = 0
+        @test count(x -> x > 0, filter(!isnan, t10)) > 0   # interior points have arrival times
+        both = .!isnan.(t10) .& .!isnan.(t50)
+        @test all(t10[both] .≤ t50[both])
+        both = .!isnan.(t50) .& .!isnan.(t90)
+        @test all(t50[both] .≤ t90[both])
+        @test all(isnan, stats.t10.tracer[.!wet])          # land stays NaN
+        # D at the interpolated time is the target (check the bracket from the saved response)
+        D = step_response(TMIversion, vcat(0.0, τ_a))
+        xs = TMI.watermassdistribution(TMIversion, TMI.config(TMIversion)[2], :GLOBAL, D.γ)
+        Xd = reduce(hcat, [D.tracer[k][wet] for k in eachindex(D.times)])
+        xv = xs.tracer[wet]
+        # bracket: D(t_before) ≤ 0.5 xss ≤ D(t_after) at sampled points
+        idx = findall(x -> !isnan(x) && x > 0, t50)
+        for i in idx[1:min(end, 50)]
+            ka = findfirst(≥(t50[i] - 1e-12), D.times)          # first sample at or after the crossing
+            @test Xd[i, ka] ≥ 0.5 * xv[i] - 1e-6
+            @test Xd[i, ka-1] ≤ 0.5 * xv[i] + 1e-6
         end
     end
 
-    @testset "mean age" begin
-        #test: is the integral of ĝ equivalent to the output of the `meanage` function? (eqtn 2 of GH 2012) 
-        τ = 0:4000 
-        @time D̄_long = stepresponse(TMIversion, b, γ, L, B, τ, eval_func = observe, args = (locs, γ)) # 90 seconds for 100, 98 seconds for 2000, 106 for 10k 
-        Ḡ_long, τ2 = globalmean_impulseresponse(D̄_long, τ)
-        # uses locs from top-level scope
-        ā_obs = observe(meanage(TMIversion, Alu, γ), locs, γ)
-        println("Mean age at sites ",ā_obs)
-        ḡ = hcat(Ḡ_long...)
-        #d̄ = hcat(D̄_long...)
+    @testset "mean_age_from_impulse" begin
+        # exponential transit-time distribution with mean λ: D = 1 - exp(-t/λ), G = exp(-t/λ)/λ
+        λ = 50.0
+        τ_m = 10 .^ range(-2, log10(5000.0); length = 200)
+        τs, edges = TMItransient.impulse_edges(τ_m)
+        Gm = diff(1 .- exp.(-edges ./ λ)) ./ diff(edges)
+        @test TMItransient.mean_age_from_impulse(τ_m, Gm, 1.0) ≈ λ rtol = 1e-2
+        # xf normalizes: total weight 0.4 (a regional source) gives the same mean age
+        @test TMItransient.mean_age_from_impulse(τ_m, 0.4 .* Gm, 0.4) ≈ λ rtol = 1e-2
 
-        ā = [cumsum(ḡ[i, :] .* τ2)[end] for i in 1:2]
-        #@test isapprox([cumsum(ḡ[i, :] .* τ)[end] for i in 1:10], meanage_obs, atol = 50)
+        # truncated record: the missing water is assumed to arrive at the end of the record,
+        # a lower bound, so the result is below the truth but above the uncorrected sum
+        keep = τ_m .≤ 100
+        τt, et = TMItransient.impulse_edges(τ_m[keep])
+        Gt = diff(1 .- exp.(-et ./ λ)) ./ diff(et)
+        m1 = sum(diff(et) .* ((et[1:end-1] .+ et[2:end]) ./ 2) .* Gt)
+        a_cor = TMItransient.mean_age_from_impulse(τt, Gt, 1.0)
+        @test m1 < a_cor ≤ λ
+        @test a_cor ≈ m1 + exp(-last(et) / λ) * last(et)  rtol = 1e-2
 
-        atol = 10
-        denom = abs.(ā + ā_obs)./2
-        replace!(x -> x< atol ? atol : x, denom)
-        relative_error = 100*abs.(ā - ā_obs)./denom
-        @test all(relative_error .< 10) # relative error less than 10 percent?
+        # surface-like point: all water arrived at t = 0 (D0 = xf), no impulse response afterwards
+        @test TMItransient.mean_age_from_impulse(τt, zero.(Gt), 1.0; D0 = 1.0) == 0.0
+        # vector-valued G, and input checks
+        Gvec = [[g, 2g] for g in Gm]
+        @test TMItransient.mean_age_from_impulse(τ_m, Gvec, [1.0, 2.0]) ≈ [λ, λ] rtol = 1e-2
+        @test_throws DimensionMismatch TMItransient.mean_age_from_impulse(τ_m, Gm[1:end-1], 1.0)
+        @test_throws ArgumentError TMItransient.mean_age_from_impulse(reverse(τ_m), reverse(Gm), 1.0)
 
-        @testset "vintage test" begin
-
-            using Interpolations
-
-            y1 =  zeros(length(locs))
-            for  j in  eachindex(y1)
-                Δ  = [D̄_long[i][j]  for  i  in  eachindex(D̄_long)]
-                y1[j] = vintagedistribution(2015,2020,Δ,τ)
-            end
-            
-            @test maximum(y1) ≤ 1.0
-            #@test minimum(g) ≥ 0.0 # fails for MATLAB
-
-            g2 = vintagedistribution(TMIversion,γ,L,B,2015,2020)
-            @test maximum(g2) ≤ 1.0
-            #@test minimum(g) ≥ 0.0 # fails for Julia
-
-            #y1 = TMI.observe(g,locs,γ)
-            y2 = observe(g2,locs,γ)
-
-            # relative difference between MATLAB and Julia computations
-            for tt in 1:N
-                @test 100*abs(y1[tt] - y2[tt])/(y1[tt] + y2[tt]) < 1.0 # percent
-            end
+        # EvolvingField method on synthetic impulse responses; one point is a "surface" point
+        γ = config(TMIversion, compute_lu = false)[3]
+        τ_f = 10 .^ range(-1, log10(2000.0); length = 40)
+        _, ef = TMItransient.impulse_edges(τ_f)
+        gcell = diff(1 .- exp.(-ef ./ λ)) ./ diff(ef)
+        wet = γ.wet
+        iwet = findall(wet)
+        tracers = map(gcell) do g
+            a = fill(NaN, size(wet)); a[wet] .= g; a[iwet[1]] = 0.0; a
         end
-
+        G = EvolvingField(tracers, γ, τ_f, :impulse_response, "synthetic", "yr⁻¹")
+        xfld = TMI.Field(ifelse.(wet, 1.0, NaN), γ, :xf, "steady state", "none")
+        D0a  = ifelse.(wet, 0.0, NaN); D0a[iwet[1]] = 1.0
+        D0fld = TMI.Field(D0a, γ, :D0, "initial", "none")
+        m_cor = TMItransient.mean_age_from_impulse(G, xfld; D0 = D0fld)
+        @test m_cor isa TMI.Field && m_cor.name == :mean_age && m_cor.units == "yr"
+        @test m_cor.tracer[iwet[2]] ≈ TMItransient.mean_age_from_impulse(τ_f, gcell, 1.0)
+        @test m_cor.tracer[iwet[1]] == 0.0                       # surface point has age zero
+        @test all(isnan, m_cor.tracer[.!wet])                    # land stays NaN
+        # no water from the source region (xf below xmin) gives NaN
+        xlow = TMI.Field(ifelse.(wet, 1.0, NaN), γ, :xf, "steady state", "none"); xlow.tracer[iwet[3]] = 1e-9
+        @test isnan(TMItransient.mean_age_from_impulse(G, xlow).tracer[iwet[3]])
     end
 
-        # @testset "monotonicinterpolation" begin
-    #     using Interpolations
-    #     Δ,τ = read_stepresponse()
+    @testset "vintage_distribution" begin
+        tmodern = 2025
+        # input checks happen before the expensive calculation
+        @test_throws ArgumentError vintage_distribution(TMIversion, 2020, 2015; tmodern = tmodern)  # t₀ ≥ tf
+        @test_throws ArgumentError vintage_distribution(TMIversion, 2020, 2030; tmodern = tmodern)  # after tmodern
 
-    #     d2 = Vector{Vector{Float64}}(undef,2)
-    #     d2 = Vector{Float64}(undef,2)
-    #     t2 = Vector{Float64}(undef,2)
-    #     d2[1] = [1,2]
-    #     d2[2] = [3,4]
-    #     d2[1] = 1
-    #     d2[2] = 3
-    #     t2[1] = 1
-    #     t2[2] = 2
-        
-    #     itp = interpolate(t2, d2, FritschCarlsonMonotonicInterpolation())
-    #     itp = interpolate(τ, Δ)
-    #     itp = interpolate(τ, Δ, FritschCarlsonMonotonicInterpolation())
-    #     itp = interpolate(τ, Δ, SteffenMonotonicInterpolation())
-    #     #itp = interpolate(τ, Δ, FritschButlandInterpolation())
+        # one step response, saved at lags 0, 0.4, 0.5, 0.6 and 1 year, shared by the checks below
+        D = step_response(TMIversion, [0.0, 0.4, 0.5, 0.6, 1.0])
+        wet = D.γ.wet
+        D0, D04, D05, D06, D1 = (D.tracer[k][wet] for k in 1:5)
 
-    #     #g = vintagedistribution(1850,2022,Δ,τ)
-    # end
+        # a vintage is the difference of the step response at the two lags
+        g = vintage_distribution(D, 2024, 2024.5; tmodern = tmodern)     # lags 0.5 and 1
+        @test g isa TMI.Field && g.name == :vintage
+        @test g.tracer[wet] ≈ D1 .- D05
+        @test all(-1e-6 .≤ g.tracer[wet] .≤ 1 + 1e-6)
+        @test all(isnan, g.tracer[.!wet])
+        # the one-call version (runs its own step response with only two lags captured) agrees
+        g_one = vintage_distribution(TMIversion, 2024, 2024.5; tmodern = tmodern)
+        @test g_one.tracer[wet] ≈ g.tracer[wet]
 
-        # @testset "transientsimulation" begin
+        # interpolation between saved times is linear: lag 0.45 is halfway between 0.4 and 0.5
+        gi = vintage_distribution(D, 2024, 2024.55; tmodern = tmodern)
+        @test gi.tracer[wet] ≈ D1 .- (D04 .+ D05) ./ 2
+        @test_throws ArgumentError vintage_distribution(D, 2000, 2020; tmodern = tmodern)  # lag 25 not saved
 
-    #     using Interpolations, NaNMath, DifferentialEquations, LinearAlgebra, PreallocationTools, Sundials
-
-    #     latbox = [50,60]
-    #     lonbox = [-50,0]
-    #     d = surfacepatch(lonbox, latbox, γ) 
-    #     dsfc = d.tracer[d.wet]
-
-    #     #following make_initial_conditions.m
-    #     c0 = B * dsfc 
-
-    #     #Fixed euler timestep approximation
-    #     c = c0
-    #     Δt = 1e-3 #this becomes unstable if you go any lower
-    #     T  = 1e-2
-    #     Nt = T/Δt
-    #     for tt = 1:Nt
-    #         # forward Euler timestep
-    #         c += L*c*Δt
-    #         println("Σ c = ",sum(c))
-    #     end
-    #     gain_euler = sum(c .- c0)
-        
-    #     #Solving differential equation for fixed case 
-    #     u0 = c0
-    #     du = similar(u0)
-    #     f(du,u,p,t) = mul!(du, L, u) 
-    #     tspan = (0.0,T)
-    #     func = ODEFunction(f, jac_prototype = L) #jac_prototype for sparse array
-    #     @testset "fixed ODE" begin
-
-    #         prob = ODEProblem(func, u0, tspan)
-    #         println("Solving fixed ODE")
-    #         @time sol = solve(prob,CVODE_BDF(linear_solver=:GMRES),abstol = 1e-4,reltol=1e-4,calck=false)
-    #         println("ODE solved")
-        
-    #         #put sol into time x lon x lat x depth 
-    #         sol_array = zeros((length(sol.t), 90,45,33))
-    #         [sol_array[i,:,:,:] = vec2fld(sol.u[i],γ.I) for i ∈ 1:length(sol.t)]
-
-    #         stable = true ? NaNMath.maximum(sol_array) < 1.000001  && NaNMath.minimum(sol_array) > -0.000001 : false
-    #         println("fixed bc stable: ", stable)
-    
-    #         #gain check - tracer concentration should increase 
-    #         gain_ode = NaNMath.sum(sol_array[end, :, :, :].-sol_array[begin, :, :, :])
-    #         println("Gain = ", gain_ode)
-    #         @test gain_ode ≥ 0.0
-
-    #         #compare forward euler timestep approx and solved ODE results 
-    #         gain_error = abs(gain_ode - gain_euler)/(abs(gain_ode) + abs(gain_euler))
-    #         @test gain_error < 0.1
-        
-    #         println("Gain percent error ",200gain_error,"%")
-
-    #         #varying case stability check
-    #         tsfc = [0, T]
-    #         Csfc = zeros((2, length(dsfc)))
-    #         Csfc[1, :] .= 1
-    #         τ = 1/12
-    #         li = LinearInterpolation(tsfc, 1:length(tsfc))
-    #     #LC = DiffEqBase.dualcache(similar(u0)) #for PreallocationTools.jl
-    #     #BF = DiffEqBase.dualcache(similar(u0)) #for PreallocationTools.jl 
-    #         LC = dualcache(similar(u0)) #for PreallocationTools.jl
-    #         BF = dualcache(similar(u0)) #for PreallocationTools.jl 
-    #         Cb = similar(Csfc[1,:])
-    #         surface_ind = findall(x->x[3] ==1, γ.I)
-
-    #         p = (Csfc,surface_ind,τ,L,B,li,LC,BF,Cb) #parameters
-    #         f(du, u, p, t) = TMItransient.varying!(du, u, p, t)
-    #         func = ODEFunction(f, jac_prototype=L)
-    #         prob = ODEProblem(func, u0, tspan,p)
-    #         println("Solving varying ODE")
-    #         @time sol = solve(prob, QNDF(),abstol=1e-2,reltol=1e-2,saveat=tsfc)
-    #         println("Varying ODE solved")
-            
-    #         #put sol into time x lon x lat x depth 
-    #         sol_array = zeros((length(sol.t), 90,45,33))
-    #         [sol_array[i,:,:,:] = vec2fld(sol.u[i],γ.I) for i ∈ 1:length(sol.t)]
-            
-    #         #stability check
-    #         stable = true ? NaNMath.maximum(sol_array) < 1.000001 && NaNMath.minimum(sol_array) > -0.000001 : false
-    #         @test stable
-    #         println("Varying case stable: ", stable)
-    #     end       
-    #end
+        # the vintages partition the water: [-Inf, 2024] + [2024, 2024.5] + [2024.5, 2025] = xf - D(0),
+        # where D(0) = xf at the surface and mixed layer (already at steady state at t = 0) and 0 elsewhere
+        g_old = vintage_distribution(TMIversion, -Inf, 2024; tmodern = tmodern)
+        g_new = vintage_distribution(D, 2024.5, 2025; tmodern = tmodern)  # lags 0 and 0.5
+        @test g_new.tracer[wet] ≈ D05 .- D0
+        @test all(-1e-6 .≤ g_old.tracer[wet] .≤ 1 + 1e-6)
+        total = g_old.tracer[wet] .+ g.tracer[wet] .+ g_new.tracer[wet]
+        @test total ≈ 1 .- D0  atol = 1e-5          # xf = 1 for the global region
+        @test any(D0 .== 0) && any(D0 .== 1)         # both interior and surface points are exercised
+        @test_throws ArgumentError vintage_distribution(D, -Inf, 2024; tmodern = tmodern)  # needs xf
+    end
 
 end
+
