@@ -67,6 +67,26 @@ Next steps:
 2. Try `expv_timestep` with `adaptive = true`, which controls its own error.
 3. Use the few slowest eigenmodes for the late-time tail (t above about 1000).
 
+# Mean age from the impulse response (offline test)
+
+`TMItransient.mean_age_from_impulse(TMIversion, τ_capture)` integrates the impulse response, `Σ G Δτ t`, adds the water that has not arrived by the end of the record (`xf - D0 - Σ G Δτ`) at the end time `tend` (a lower bound), and divides by the steady state `xf`. The surface, at steady state from `t = 0`, has mean age 0. See the docstring for details.
+
+The accuracy test needs a long impulse-response calculation (about 4 minutes), so it is not part of `runtests.jl`. Run it from the package root:
+
+```
+julia --project=. test/offline/test_mean_age_from_impulse.jl
+```
+
+Setup: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 100 log-spaced capture times from 0.01 to 5000 years, default `τ_sim` and `m = 300`. The reference is `TMI.meanage` from the equilibrium inversion (global mean 715 years, maximum 1877 years). Errors are percent differences at interior points, with a 10-year floor on the denominator so young water does not dominate.
+
+| version of the calculation | median error | 95th percentile | maximum |
+|---|---|---|---|
+| plain sum `Σ G Δτ t` (no correction) | 0.10 % | 0.46 % | 14.9 % |
+| divide by `Σ G Δτ` (earlier correction) | 0.12 % | 0.43 % | 11.8 % |
+| missing water arrives at `tend`, divided by `xf` (current) | 0.21 % | 0.29 % | 4.7 % |
+
+The first two rows are from an earlier version of the code and no longer exist in it; they are kept for comparison. The current version has a slightly worse median error but a better 95th percentile and a much smaller maximum. It also gives exactly zero at the surface and mixed layer, where the earlier correction was undefined (0/0). With the current version the mean age at the compared points is 351.2 years against 350.5 years from `TMI.meanage`.
+
 # To do
 
 - add region to step_response and impulse_response
