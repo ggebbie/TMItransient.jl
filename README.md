@@ -109,9 +109,11 @@ Next steps:
 2. Try `expv_timestep` with `adaptive = true`, which controls its own error.
 3. Use the few slowest eigenmodes for the late-time tail (t above about 1000).
 
-# Mean age from the impulse response (offline test)
+# Mean age from the impulse response
 
 `TMItransient.mean_age_from_impulse(TMIversion, τ_capture)` integrates the impulse response, `Σ G Δτ t`, adds the water that has not arrived by the end of the record (`xf - D0 - Σ G Δτ`) at the end time `tend` (a lower bound), and divides by the steady state `xf`. The surface, at steady state from `t = 0`, has mean age 0. See the docstring for details.
+
+# Mean age from the impulse response: offline test
 
 The accuracy test needs a long impulse-response calculation (about 4 minutes), so it is not part of `runtests.jl`. Run it from the package root:
 
