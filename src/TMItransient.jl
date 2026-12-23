@@ -101,12 +101,6 @@ plotsdir(args...) = joinpath(plotsdir(), args...)
 srcdir() = joinpath(pkgdir(),"src")
 srcdir(args...) = joinpath(srcdir(), args...)
 
-""" 
-    function gooddata
-    a useful one-liner
-"""
-goodtime = x -> (typeof(x) <: Number && !isnan(x))
-
 function circulation_matrix_with_surface_forcing(TMIversion,
     τmixedlayer,
     τdirichlet)

@@ -1,4 +1,10 @@
 
+""" 
+    function gooddata
+    a useful one-liner
+"""
+goodtime = x -> (typeof(x) <: Number && !isnan(x))
+
 """
     stability_check(sol_array, Csfc) 
     checks stability of ODE output 
