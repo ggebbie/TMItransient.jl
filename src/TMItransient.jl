@@ -13,19 +13,19 @@ using ExponentialUtilities
 # export readopt, ces_ncwrite,
 
 export steady_state,
-    varying!,
-    setupODE, setupODE_nojac, s_array,
-    vintage_distribution, age_distribution,
+    # varying!,
+    # setupODE, setupODE_nojac, s_array,
+    vintage_distribution, 
     EvolvingField,
-    #globalmean_rampresponse,
-    globalmean_stepresponse,
-    #globalmean_stepresponse_with_restoring,
-    globalmean_impulseresponse,
     observer,
-    step_response,  delta_response, impulse_response,
-    arrival_time, age_statistics, mean_age_from_impulse
-
-export datadir, plotsdir, srcdir
+    step_response,
+    impulse_response,
+    arrival_time,
+    age_statistics,
+    mean_age_from_impulse,
+    datadir,
+    plotsdir,
+    srcdir
 #  read_stepresponse, 
 #  deltaresponse, taudeltaresponse,
 #  stability_check,
@@ -316,87 +316,6 @@ function simulate_capture(A, v, τ_sim, τ_capture; m = 300, tol = 1e-6, post = 
 end
 
 
-# function simulate_capture(L, x, τ_all, τ_capture; m = 100, tol = 1e-6)
-#     cap  = Set(τ_capture)
-#     out  = Dict{Float64,Vector{Float64}}()
-#     w    = copy(x)
-#     tprev = 0.0
-#     for t in τ_all                       # sorted, > 0
-#         w = expv(t - tprev, L, w; m = m, tol = tol)   # exact for constant A
-#         tprev = t
-#         t in cap && (out[t] = copy(w))
-#     end
-#     return out
-# end
-
-"""
-    function deltaresponse
-
-Take CDF and turn it into PDF
-"""
-function delta_response(Δ,τΔ)
-
-    # hard coded annual resolution, easy because don't have to normalize
-    τmax = maximum(τΔ)
-    tgedge = 0:floor(τmax)
-    tg = 0.5:floor(τmax)
-
-    #    interp_linear = linear_interpolation(τΔ, Δ)
-    # Δhires = interp_linear(tgedge)
-
-    itp = interpolate(τΔ, Δ, FritschCarlsonMonotonicInterpolation())
-    Δhires = itp.(tgedge)
-    g = diff(Δhires)
-        
-    return tg, g
-end
-
-return_self(x) = x 
-
-
-function constant_forcing!(du,u,p)
-    # parameter 1: circulation matrix
-    # parameter 2: 3d forcing
-    # parameter 3: where to override existing value and apply forcing
-    mul!(du, p[1], u) #avoid allocation
-    #println("1 ",maximum(du))
-    du[p[3]] .= p[2][p[3]] # set overriding boundary condition at right location. 
-    println("max(u) ",maximum(u))
-end
-
-#restored_forcing(u,p,t) = muladd(p[1],u,p[2])
-function restored_forcing(u,p,t)
-    println("maxu ",maximum(u))
-    return muladd(p[1],u,p[2])
-end
-function restored_forcing!(du, u,p,t)
-    println("maxu ",maximum(u))
-    println(p[1][1,:])
-    du[1:end] = muladd(p[1],u,p[2])
-end
-# function restored_forcing!(du, u, Lrestore, dutarget)
-#     println("maxu ",maximum(u))
-#     #println(p[1][1,:])
-#     println(Lrestore[1,:])
-#     du[1:end] = muladd(Lrestore,u,dutarget)
-# end
-
-# function restored_forcing!(du,u,p,t)
-#     # parameter 1: circulation matrix
-#     # parameter 2: du target value
-#     println("L1 b4 ",p[1][1,:])
-    
-#     mul!(du, p[1], u) #avoid allocation
-#     # parameter 4 : restoring rate (yr^-1)
-#     #du[p[3]] .= p[2][p[3]] # set overriding boundary condition at right location.
-
-#     #du[p[3]] .= -(1/p[4]) * (u[p[3]] - p[2][p[3]]) # set overriding and restoring boundary condition at right location. 
-#     du += p[2]
-#     println("maxu ",maximum(u))
-
-#     println("L1 aft ",p[1][1,:])
-# end
-
 """
     impulse_response(τ, D)
 
@@ -538,101 +457,8 @@ function observer(locs)
     end
 end
 
-
-
-# function global_stepresponse_exponential(L, τ; eval_func = return_self, args = ())
-  
-#     !all(diff(τ) .> 0) && error("τ not monotonically increasing")
-    
-#     c = zeros(γ)
-#     D = [eval_func(c,args...)]
-
-#     # apply boundary conditions
-#     c.tracer[γ.wet] = B*vec(b)
-
-#     τ2 = collect(τ)
-#     !iszero(first(τ2)) && pushfirst!(τ2, zero(eltype(τ2)))
-    
-#     for i in eachindex(τ2)
-#         if i > 1
-#             Δt = τ2[i] - τ2[i-1]
-#             ctmp =  expv(Δt, L, vec(c))
-#             #println(" max tracer ",maximum(ctmp))
-#             #println(" mean tracer ",mean(ctmp))
-#             c.tracer[γ.wet] = ctmp
-#             push!(D, eval_func(c,args...))
-#         end
-#     end
-#     return D, τ2
-# end
-
-
-# """
-#     function globalmean_stepresponse_qndf
-
-# calculate the global mean response to "turning on" some region
-# """
-# function globalmean_stepresponse_qndf(TMIversion,region,γ,L,B,τ)
-
-#     # assume evenly spaced (uniform) time spacing
-#     # Δτ = diff(τ)[1]
-#     b = TMI.surfaceregion(TMIversion,region)
-#     c₀ = zeros(γ) # preallocate initial condition Field
-#     c₀ = B* vec(b)
-#     f(du,u,p,t) = mul!(du, L, u) #avoid allocation
-#     func = ODEFunction(f, jac_prototype = L) #jac_prototype for sparse array
-#     # make sure it starts at t=0 even if not saved there
-#     tspan = (0*first(τ),last(τ))
-#     prob = ODEProblem(func, c₀, tspan) # Field type
-
-#     # possible algs:
-#     # QNDF, TRBDF2, FBDF, CVODE_BDF, lsoda, ImplicitEuler
-#     #integrator = init(prob,QNDF())
-#     integrator = init(prob,QNDF1())
-#     #integrator = init(prob,SSPSDIRK2())
-
-#     # better to grab input type somehow, instead of assuming Float64
-#     Dmean = Float64[] # [0.0]; # for time 0
-
-#     solfld = zeros(γ)
-#     for (u,t) in TimeChoiceIterator(integrator,τ)
-#         solfld.tracer[wet(solfld)] = u
-#         push!(Dmean,mean(solfld))
-#     end
-
-#     # Philosophy: would prefer to not mess with output.
-#     #set first element to zero if lag is zero
-#     #if iszero(τ[1])
-#     #    Dmean[1] = 0.0
-#     #end
-    
-#     return Dmean
-# end
-
-
-# top-level algorithm
-function globalmean_stepresponse(TMIversion::String;
-                                 # region::String;
-                                 τ=vcat(0:0.01:1.0,1.01:0.1:10,11:4000),
-                                 τdirichlet=0.05,
-                                 τmixedlayer=0.1,
-                                 alg=:exponential)
-
-    Ltot = circulation_matrix_with_surface_forcing(TMIversion,
-        τmixedlayer,
-        τdirichlet)
-
-    if alg == :exponential
-        return globalmean_stepresponse_exponential(Ltot, τ, γ)
-    else
-        error("not implemented")
-    end
-end
-
 include("ordinary_differential_equations.jl")
-include("exponential_utilities.jl")
 include("vintages.jl")
-include("age_distribution.jl")
 include("age_statistics.jl")
 include("mean_age.jl")
 

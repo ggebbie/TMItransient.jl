@@ -1,4 +1,89 @@
 
+# """
+#     function globalmean_stepresponse_qndf
+
+# calculate the global mean response to "turning on" some region
+# """
+# function globalmean_stepresponse_qndf(TMIversion,region,γ,L,B,τ)
+
+#     # assume evenly spaced (uniform) time spacing
+#     # Δτ = diff(τ)[1]
+#     b = TMI.surfaceregion(TMIversion,region)
+#     c₀ = zeros(γ) # preallocate initial condition Field
+#     c₀ = B* vec(b)
+#     f(du,u,p,t) = mul!(du, L, u) #avoid allocation
+#     func = ODEFunction(f, jac_prototype = L) #jac_prototype for sparse array
+#     # make sure it starts at t=0 even if not saved there
+#     tspan = (0*first(τ),last(τ))
+#     prob = ODEProblem(func, c₀, tspan) # Field type
+
+#     # possible algs:
+#     # QNDF, TRBDF2, FBDF, CVODE_BDF, lsoda, ImplicitEuler
+#     #integrator = init(prob,QNDF())
+#     integrator = init(prob,QNDF1())
+#     #integrator = init(prob,SSPSDIRK2())
+
+#     # better to grab input type somehow, instead of assuming Float64
+#     Dmean = Float64[] # [0.0]; # for time 0
+
+#     solfld = zeros(γ)
+#     for (u,t) in TimeChoiceIterator(integrator,τ)
+#         solfld.tracer[wet(solfld)] = u
+#         push!(Dmean,mean(solfld))
+#     end
+
+#     # Philosophy: would prefer to not mess with output.
+#     #set first element to zero if lag is zero
+#     #if iszero(τ[1])
+#     #    Dmean[1] = 0.0
+#     #end
+    
+#     return Dmean
+# end
+
+function constant_forcing!(du,u,p)
+    # parameter 1: circulation matrix
+    # parameter 2: 3d forcing
+    # parameter 3: where to override existing value and apply forcing
+    mul!(du, p[1], u) #avoid allocation
+    #println("1 ",maximum(du))
+    du[p[3]] .= p[2][p[3]] # set overriding boundary condition at right location. 
+    println("max(u) ",maximum(u))
+end
+
+#restored_forcing(u,p,t) = muladd(p[1],u,p[2])
+function restored_forcing(u,p,t)
+    println("maxu ",maximum(u))
+    return muladd(p[1],u,p[2])
+end
+function restored_forcing!(du, u,p,t)
+    println("maxu ",maximum(u))
+    println(p[1][1,:])
+    du[1:end] = muladd(p[1],u,p[2])
+end
+# function restored_forcing!(du, u, Lrestore, dutarget)
+#     println("maxu ",maximum(u))
+#     #println(p[1][1,:])
+#     println(Lrestore[1,:])
+#     du[1:end] = muladd(Lrestore,u,dutarget)
+# end
+
+# function restored_forcing!(du,u,p,t)
+#     # parameter 1: circulation matrix
+#     # parameter 2: du target value
+#     println("L1 b4 ",p[1][1,:])
+    
+#     mul!(du, p[1], u) #avoid allocation
+#     # parameter 4 : restoring rate (yr^-1)
+#     #du[p[3]] .= p[2][p[3]] # set overriding boundary condition at right location.
+
+#     #du[p[3]] .= -(1/p[4]) * (u[p[3]] - p[2][p[3]]) # set overriding and restoring boundary condition at right location. 
+#     du += p[2]
+#     println("maxu ",maximum(u))
+
+#     println("L1 aft ",p[1][1,:])
+# end
+
 """
     function varying!(du, u, p, t)
 
