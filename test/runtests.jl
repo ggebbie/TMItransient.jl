@@ -225,5 +225,57 @@ using Statistics
         end
     end
 
+    @testset "mean_age_from_impulse" begin
+        # exponential transit-time distribution with mean λ: D = 1 - exp(-t/λ), G = exp(-t/λ)/λ
+        λ = 50.0
+        τ_m = 10 .^ range(-2, log10(5000.0); length = 200)
+        τs, edges = TMItransient.impulse_edges(τ_m)
+        Gm = diff(1 .- exp.(-edges ./ λ)) ./ diff(edges)
+        @test TMItransient.mean_age_from_impulse(τ_m, Gm, 1.0) ≈ λ rtol = 1e-2
+        # xf normalizes: total weight 0.4 (a regional source) gives the same mean age
+        @test TMItransient.mean_age_from_impulse(τ_m, 0.4 .* Gm, 0.4) ≈ λ rtol = 1e-2
+
+        # truncated record: the missing water is assumed to arrive at the end of the record,
+        # a lower bound, so the result is below the truth but above the uncorrected sum
+        keep = τ_m .≤ 100
+        τt, et = TMItransient.impulse_edges(τ_m[keep])
+        Gt = diff(1 .- exp.(-et ./ λ)) ./ diff(et)
+        m1 = sum(diff(et) .* ((et[1:end-1] .+ et[2:end]) ./ 2) .* Gt)
+        a_cor = TMItransient.mean_age_from_impulse(τt, Gt, 1.0)
+        @test m1 < a_cor ≤ λ
+        @test a_cor ≈ m1 + exp(-last(et) / λ) * last(et)  rtol = 1e-2
+
+        # surface-like point: all water arrived at t = 0 (D0 = xf), no impulse response afterwards
+        @test TMItransient.mean_age_from_impulse(τt, zero.(Gt), 1.0; D0 = 1.0) == 0.0
+        # vector-valued G, and input checks
+        Gvec = [[g, 2g] for g in Gm]
+        @test TMItransient.mean_age_from_impulse(τ_m, Gvec, [1.0, 2.0]) ≈ [λ, λ] rtol = 1e-2
+        @test_throws DimensionMismatch TMItransient.mean_age_from_impulse(τ_m, Gm[1:end-1], 1.0)
+        @test_throws ArgumentError TMItransient.mean_age_from_impulse(reverse(τ_m), reverse(Gm), 1.0)
+
+        # EvolvingField method on synthetic impulse responses; one point is a "surface" point
+        γ = config(TMIversion, compute_lu = false)[3]
+        τ_f = 10 .^ range(-1, log10(2000.0); length = 40)
+        _, ef = TMItransient.impulse_edges(τ_f)
+        gcell = diff(1 .- exp.(-ef ./ λ)) ./ diff(ef)
+        wet = γ.wet
+        iwet = findall(wet)
+        tracers = map(gcell) do g
+            a = fill(NaN, size(wet)); a[wet] .= g; a[iwet[1]] = 0.0; a
+        end
+        G = EvolvingField(tracers, γ, τ_f, :impulse_response, "synthetic", "yr⁻¹")
+        xfld = TMI.Field(ifelse.(wet, 1.0, NaN), γ, :xf, "steady state", "none")
+        D0a  = ifelse.(wet, 0.0, NaN); D0a[iwet[1]] = 1.0
+        D0fld = TMI.Field(D0a, γ, :D0, "initial", "none")
+        m_cor = TMItransient.mean_age_from_impulse(G, xfld; D0 = D0fld)
+        @test m_cor isa TMI.Field && m_cor.name == :mean_age && m_cor.units == "yr"
+        @test m_cor.tracer[iwet[2]] ≈ TMItransient.mean_age_from_impulse(τ_f, gcell, 1.0)
+        @test m_cor.tracer[iwet[1]] == 0.0                       # surface point has age zero
+        @test all(isnan, m_cor.tracer[.!wet])                    # land stays NaN
+        # no water from the source region (xf below xmin) gives NaN
+        xlow = TMI.Field(ifelse.(wet, 1.0, NaN), γ, :xf, "steady state", "none"); xlow.tracer[iwet[3]] = 1e-9
+        @test isnan(TMItransient.mean_age_from_impulse(G, xlow).tracer[iwet[3]])
+    end
+
 end
 
