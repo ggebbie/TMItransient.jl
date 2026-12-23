@@ -54,13 +54,9 @@ Long capture times are expensive (a step response out to 4000 years takes about 
 
 The gold standard for Julia is to use the `OrdinaryDifferentialEquations` package, but that package introduced a bug into this package after version 6.33.3. It is also a heavy dependency. Here we have implemented an algorithm with `ExponentialUtilities` to get around these two issues.
 
-The use of `ExponentialUtilities` requires some extra thought. Results depend on which timestep we choose. By trial and error, we currently get the best global results with a time coordinate:
-```julia
-τs = vcat(0:0.01:1.0,1.01:0.1:10,11:4000)
-```
-Incorrect choices can lead to numerical error or instability. We also find         that this algorithm doesn't converge to 1 as well (overshoots). We should also check whether negative values are possible.
+`ExponentialUtilities.expv` has no error control within a step, so results depend on the simulation time grid `τ_sim` and the Krylov size `m`. `step_response` therefore steps a steady-state-shifted problem (described in the next section) on a log-spaced grid and uses defaults found by testing: a 100-step `τ_sim` out to 4000 years and `m = 300`, about 2 minutes for a global step response. Both can be changed (`τ_sim` is a keyword argument; accuracy against steps and `m` is shown below). The step response may slightly overshoot its steady-state value or go slightly negative because of solver error, so the tests of bounds and monotonicity allow a tolerance of 1e-6 (we have not measured the actual size of the overshoot).
 
-Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEquation) solver for comparison. Previously, a QNDF method seems to have speedup of about 2x over `ExponentialUtilities`. Some benchmarks include: 90 wall seconds for 100 years, 98 seconds for 2000, 106 for 10k. The exponential algorithm, on the other hand, took 167 sec for 4k.
+We would like to re-introduce a QNDF (or other `OrdinaryDiffEq`) solver for an independent check of the late-time errors. The old QNDF code is not part of the package at the moment. Benchmarks of the previous implementation: QNDF took 90 wall seconds for 100 years, 98 for 2000 and 106 for 10k, while the exponential algorithm took 167 seconds for 4k.
 
 # Accuracy of the steady-state-shift step response
 
@@ -68,7 +64,7 @@ Ultimately we would like to re-introduce a QNDF (or other OrdinaryDifferentialEq
 
 Script: `test/offline/step_response_accuracy.jl` (about 15 minutes, `julia --project=. test/offline/step_response_accuracy.jl`).
 
-Test: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 57,514 interior points, capture times up to 4000. The default setup is 500 steps, Krylov size `m = 100`, `tol = 1e-6`. The table gives the maximum difference from that default, in the shifted field (initial size about 1).
+Test: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 57,514 interior points, capture times up to 4000. The base run is the original default: 500 steps, Krylov size `m = 100`, `tol = 1e-6` (the defaults have since changed to a 100-step grid and `m = 300`, see the convergence test below). The table gives the maximum difference from the base run, in the shifted field (initial size about 1).
 
 | run | time | t ≤ 10 | t = 100 | t = 500 | t = 1000 | t = 2000 | t = 4000 |
 |---|---|---|---|---|---|---|---|
@@ -77,12 +73,12 @@ Test: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 57,514 interior points, cap
 | 100 steps, m=100, tol 1e-6 | 22 s | <1e-13 | 2e-4 | 0.010 | 0.13 | 0.11 | 0.024 |
 | 100 steps, m=200, tol 1e-6 | 62 s | <1e-13 | 6e-11 | 3e-4 | 5e-3 | 0.032 | 0.005 |
 
-(The default run itself took about 140 s.)
+(The base run itself took about 140 s.)
 
 Findings:
 
-- Early times (t ≤ 100) agree to about 1e-13 or better in every run except the coarse 100-step grid at `m = 100`, which differs by 2e-4 at t = 100. The default is fine there.
-- Late times (t ≥ 500): the two refined runs agree with each other at t = 500–2000 (about 3e-4, 1.3e-3, 0.08), so the default is the less accurate one.
+- Early times (t ≤ 100) agree to about 1e-13 or better in every run except the coarse 100-step grid at `m = 100`, which differs by 2e-4 at t = 100. The base run is fine there.
+- Late times (t ≥ 500): the two refined runs agree with each other at t = 500–2000 (about 3e-4, 1.3e-3, 0.08), so the base run is the less accurate one.
 - There is no converged reference yet. At t = 4000 the two refined runs differ from each other (0.034 vs 0.043), so the late-time answer is uncertain at about the 0.03 level, which is large compared with a shifted field of size about 1.
 - Both refined runs also tightened `tol` from 1e-6 to 1e-8, so the effect of tolerance cannot be separated from step count and Krylov size. Tolerance is probably the main factor.
 - `expv` has no error control within a step, so long steps can be inaccurate without warning.
@@ -105,7 +101,7 @@ Same test case, 100-step grid. Differences are maximum differences from a refere
 - Late times are still not converged. At t = 4000 `m = 300` differs from the `m = 400` reference by 0.037, and the reference itself may be off at that level, so it is not a verified truth. (The 2-norm of the shifted field at t = 4000 is 0.92; these are maximum single-point differences, not relative errors.)
 - `norm(dx)` decays monotonically: 204, 188, 147, 95, 58, 17, 0.92 at t = 1, 10, 100, 500, 1000, 2000, 4000.
 
-Decision: the default is now `m = 300` with a 100-step `τ_sim` grid (about 2 minutes for a global step response with capture times up to 4000). The earlier 500-step grid would cost about 5 times as much.
+Decision: the current defaults are `m = 300` with a 100-step `τ_sim` grid (about 2 minutes for a global step response with capture times up to 4000). The earlier 500-step grid would cost about 5 times as much.
 
 Next steps:
 
