@@ -9,3 +9,5 @@
 /src/deprecated
 /data
 *~
+#*
+.dir-locals.el
