@@ -1,132 +1,90 @@
-# Re-make vintage maps from Jenkins et al. 2024 Nature Geoscience
-# plot the maps to figure for visual inspection
-# code adapted from github.com/ggebbie/NobleGasRelic
+# Visual test of vintage planviews.
+# Re-make the vintage maps from Jenkins et al. 2024 (Nature Geoscience) with
+# TMItransient.vintage_distribution and plot them for comparison with the original figures.
+# Code adapted from github.com/ggebbie/NobleGasRelic.
+#
+# Run from this directory:
+#   julia --project=. vintage_visual_test.jl
+#
+# Output: plots/*.png (this script) next to plots_NobleGasRelic/*.png (original figures,
+# only available at depth = 3500 m). File names match, so the two can be compared side by side.
 
-#=
-Calculate vintage percentages as seen in planviews and Pacific sections
-=# 
-using Revise
-using NobleGasRelic
-using DrWatson
-using Unitful
+using TMI
+using TMItransient
+using GeoPythonPlot   # loads the TMI plotting extension (planviewplot)
+using DrWatson        # savename, dict_list
 
-#= define the vintages
+const TMIversion = "modern_90x45x33_GH10_GH12"   # 4x4 degree grid, GH10 + GH12 (as TMI_4x4_2012)
+const t_today = 2022                             # calendar year, goal: reproduce Jenkins, do not update
 
-This information is used in multiple scripts
-=#
-const TMIversion = "TMI_4x4x33" # relax if run with other versions
+# vintages: calendar years (CE) between which the water left the surface; each interval is 500 years
+vintages = [
+    :MOD    => (1800, t_today),
+    :LIA    => (1300, 1800),
+    :MCA    => (800, 1300),
+    :DACP   => (300, 800),
+    :RWP    => (-200, 300),
+    :preRWP => (-Inf, -200),
+]
 
-# related to units
-ENV["UNITFUL_FANCY_EXPONENTS"] = true
-const yr = u"yr"
-const m = u"m"
-const mbar = u"mbar"
+longname = Dict(
+    :MOD    => "Modern Warming",
+    :LIA    => "Little Ice Age",
+    :MCA    => "Medieval Climate Anomaly",
+    :DACP   => "Dark Ages Cold Period",
+    :RWP    => "Roman Warm Period",
+    :preRWP => "Pre-Roman Warm Period",
+)
 
-const t_today = 2022yr # calendar year, goal: reproduce Jenkins, do not update
+# label such as "Little Ice Age (1300, 1800) CE"
+longnamelabel = Dict(v => longname[v] * " " * string(t) * " CE" for (v, t) in vintages)
 
-# each interval is 500 years
-define_vintages(t_today) =  OrderedDict(:MOD => (1800yr, t_today),
-                :LIA => (1300yr,1800yr),
-                :MCA => (800yr,1300yr),
-                :DACP => (300yr,800yr),
-                #:DACP2 => (550,650),
-                 :RWP => (-200yr,300yr),
-                 :preRWP => ((-Inf)yr,-200yr))
+depths = 2000:500:4000            # m
+lims = vcat(collect(0:5:50), 100) # contour levels of percent of water in the vintage
 
-vintages_longnames() = Dict(:MOD => "Modern Warming",
-                :LIA => "Little Ice Age",
-                :MCA => "Medieval Climate Anomaly",
-                :DACP => "Dark Ages Cold Period",
-                #:DACP2 => "Dark Ages Cold Period (strict)",
-                :RWP => "Roman Warm Period",
-                :preRWP => "Pre-Roman Warm Period")
+plotdir = joinpath(@__DIR__, "plots")
+mkpath(plotdir)
 
-function vintages_longnameslabel(longname,tinterval)
+# --- calculation: one step response gives every vintage -----------------------------
+# the lag of a calendar year t is t_today - t, so the lags needed are the interval edges
+edges = sort(unique(t_today .- [t for (_, (t0, tf)) in vintages for t in (t0, tf) if isfinite(t)]))
+println("Step response at lags (yr) ", edges)
+D = step_response(TMIversion, edges; region = :GLOBAL)
 
-    # add dates to longname
-    longnamelabel = Dict{Symbol,String}()
-    for (kk,vv) in longname
-        longnamelabel[kk] = longname[kk]*" "*string(tinterval[kk])*" CE"
-    end
+# steady state, needed for the oldest vintage (t0 = -Inf)
+A, Alu, γ, TMIfile, L, B = TMI.config(TMIversion; compute_lu = true)
+xf = TMI.watermassdistribution(TMIversion, Alu, :GLOBAL, γ)
 
-    return longnamelabel
+g = Dict{Symbol,TMI.Field}()
+for (v, (t0, tf)) in vintages
+    g[v] = vintage_distribution(D, t0, tf; tmodern = t_today, xf = xf)
 end
 
-function vintages_calculate(params)
-        
-    @unpack vintage, tinterval, longnamelabel = params 
+# --- numeric checks -----------------------------------------------------------------
+wet = γ.wet
+total = sum(g[v].tracer for (v, _) in vintages)
+frac_min = minimum(minimum(filter(!isnan, g[v].tracer[wet])) for (v, _) in vintages)
+frac_max = maximum(maximum(filter(!isnan, g[v].tracer[wet])) for (v, _) in vintages)
+println("fractions range from ", frac_min, " to ", frac_max)
 
-    
-    # this function caches the relevant matfile
-    Δ,τ = read_stepresponse()
+# the vintages partition the water: they sum to the steady state minus the field at lag 0
+# (1 in the interior, 0 at the surface and mixed layer, which are at steady state from t = 0)
+println("max |sum of vintages - (xf - D(0))| = ", maximum(abs.((total .- (xf.tracer .- D.tracer[1]))[wet])))
 
-    println("Size of age distribution ",size(Δ))
-    println("Size of age axis ",size(τ))
-    println("Time interval of interest ",first(tinterval[vintage])," ",last(tinterval[vintage]))
+# --- planviews ----------------------------------------------------------------------
+params = Dict("vintage" => first.(vintages), "depth" => collect(depths))
+for d in dict_list(params)
+    v = d["vintage"]
+    depth = d["depth"]
+    fname = joinpath(plotdir, savename("TMI_4x4_2012", d, "png"; accesses = ["vintage", "depth"]))
+    tlabel = "Vintage: " * longnamelabel[v] * ", depth=" * string(depth) * "m"
+    println(fname)
+    percent = TMI.Field(100 .* g[v].tracer, g[v].γ, v, longnamelabel[v], "[%]")   # colorbar label
+    GeoPythonPlot.planviewplot(percent, depth, lims; titlelabel = tlabel, fname = fname, cenlon = -160.0)
 
-    # units not tested upstream
-    g = vintagedistribution(ustrip(first(tinterval[vintage])),ustrip(last(tinterval[vintage])),Δ,τ,interp="linear")
-
-    # save Grid if not already existing: only needed for NetCDF files, not jld2
-    #~isfile(datadir("Grid.jld2")) && jldsave(datadir("Grid.jld2");g.γ)
-     
-    # get the meta-data correct on the output.
-    gvintage = Field(g.tracer,g.γ,vintage,longnamelabel[vintage],"seawater mass fraction []")
-    # save g to file if it hasn't been done before.
-    #if isapprox(depth,2000) # kludge to not write twice
-    println("writing vintage ",vintage," ",longnamelabel[vintage])
-    !isdir(DrWatson.datadir()) && mkdir(DrWatson.datadir())
-            writefield(DrWatson.datadir("vintages_TMI_4x4_2012.nc"),gvintage)
-
-    # write in Julia native format also
-    fname = DrWatson.datadir(string(vintage)*"_TMI_4x4_2012.jld2")
-    jldsave(fname;gvintage)
-
+    # With the current matplotlib/cartopy the axes title set inside planviewplot is not drawn
+    # in the saved PNG, so add the title to the (still open) figure and save again.
+    fig = GeoPythonPlot.gcf()
+    fig.suptitle(tlabel, fontsize = 10)
+    fig.savefig(fname)
 end
-
-function vintages_planview(params)
-
-    @unpack vintage, depth, tinterval, longnamelabel = params
-
-    # read vintages here
-    fname = DrWatson.datadir(string(vintage)*"_TMI_4x4_2012.jld2")
-    g = load(fname)["gvintage"]
-    
-    froot = plotsdir(savename("TMI_4x4_2012",params,"png",accesses=["vintage","depth"]))
-    println(froot)
-
-    tlabel = "Vintage: "* longnamelabel[vintage] * ", depth="*string(depth)*"m"
-    println(tlabel)
-    #fname = "vintage_"*string(v)*"_"*string(depth)*"m.png"
-
-    lims = vcat(collect(0:5:50),100)
-    # Plan view plots
-    plotfname = plotsdir("vintage.png")
-
-    #GGplot.planviewplotcartopy(100g, depth, lims, titlelabel=tlabel)
-    GGplot.planviewplotcartopy(100g, depth, lims, titlelabel=tlabel,fname=plotfname,cenlon=-160.0) 
-    mv(plotsdir("vintage.png"),plotsdir(froot),force=true)
-
-end
-
-# each interval is 500 years
-tinterval = define_vintages(t_today)
-
-longname = vintages_longnames()
-
-# add dates to longname
-longnamelabel = vintages_longnameslabel(longname,tinterval)
-
-vintage = collect(keys(tinterval))
-
-depth = collect(2000:500:4000)m
-
-# if NetCDF file doesn't exist, use this as a proxy that calculations haven't been done.
-# in reality, only jld2 files are actually needed
-!isfile(datadir("vintages_TMI_4x4_2012.nc")) && include(scriptsdir("vintages_calculate.jl"))
-
-# planviews
-params = @strdict vintage depth tinterval longnamelabel
-dicts = dict_list(params)
-
-map(vintages_planview,dicts)
