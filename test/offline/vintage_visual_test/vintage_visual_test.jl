@@ -7,14 +7,18 @@
 #   julia --project=. vintage_visual_test.jl
 #
 # Output: plots/*.png (this script) next to plots_NobleGasRelic/*.png (original figures,
-# only available at depth = 3500 m). File names match, so the two can be compared side by side.
+# only available at depth = 3500 m). For the 4x4 version the file names match the originals, so
+# the two can be compared side by side. The 2x2 version uses the prefix TMI_2x2_GH11_GH12.
 
 using TMI
 using TMItransient
 using GeoPythonPlot   # loads the TMI plotting extension (planviewplot)
 using DrWatson        # savename, dict_list
 
-const TMIversion = "modern_90x45x33_GH10_GH12"   # 4x4 degree grid, GH10 + GH12 (as TMI_4x4_2012)
+# choose one TMI version (the file names of the plots follow the choice, so both can share plots/)
+#const TMIversion = "modern_90x45x33_GH10_GH12"   # 4x4 degree grid, GH10 + GH12 (as TMI_4x4_2012)
+const TMIversion = "modern_180x90x33_GH11_GH12"   # 2x2 degree grid, GH11 + GH12
+const plotprefix = TMIversion == "modern_90x45x33_GH10_GH12" ? "TMI_4x4_2012" : "TMI_2x2_GH11_GH12"
 const t_today = 2022                             # calendar year, goal: reproduce Jenkins, do not update
 
 # vintages: calendar years (CE) between which the water left the surface; each interval is 500 years
@@ -76,7 +80,7 @@ params = Dict("vintage" => first.(vintages), "depth" => collect(depths))
 for d in dict_list(params)
     v = d["vintage"]
     depth = d["depth"]
-    fname = joinpath(plotdir, savename("TMI_4x4_2012", d, "png"; accesses = ["vintage", "depth"]))
+    fname = joinpath(plotdir, savename(plotprefix, d, "png"; accesses = ["vintage", "depth"]))
     tlabel = "Vintage: " * longnamelabel[v] * ", depth=" * string(depth) * "m"
     println(fname)
     percent = TMI.Field(100 .* g[v].tracer, g[v].γ, v, longnamelabel[v], "[%]")   # colorbar label
