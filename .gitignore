@@ -12,3 +12,6 @@
 #*
 .dir-locals.el
 docs/Manifest.toml
+test/offline/vintage_visual_test/.CondaPkg/
+test/offline/vintage_visual_test/Manifest.toml
+test/offline/vintage_visual_test/run.log
