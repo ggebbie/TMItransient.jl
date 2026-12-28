@@ -1,0 +1,11 @@
+[deps]
+DrWatson = "634d3b9d-ee7a-5ddf-bec9-22491ea816e1"
+GeoPythonPlot = "1e05a8e1-7dec-4f9e-9d3d-7df52321841b"
+OrdinaryDiffEqBDF = "6ad6398a-0878-4a85-9266-38940aa047c8"
+TMI = "582500f6-28c8-4d8f-aabe-b197735ec1d4"
+TMItransient = "ab8155c7-aa61-46aa-9e27-6244078cebd2"
+
+[sources]
+GeoPythonPlot = {rev = "main", url = "https://github.com/ggebbie/GeoPythonPlot.jl"}
+TMI = {rev = "main", url = "https://github.com/ggebbie/TMI.jl"}
+TMItransient = {path = "../../.."}
