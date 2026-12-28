@@ -13,12 +13,17 @@
 using TMI
 using TMItransient
 using GeoPythonPlot   # loads the TMI plotting extension (planviewplot)
+using OrdinaryDiffEqBDF  # loads the TMItransient extension that provides alg = :qndf
 using DrWatson        # savename, dict_list
 
 # choose one TMI version (the file names of the plots follow the choice, so both can share plots/)
-#const TMIversion = "modern_90x45x33_GH10_GH12"   # 4x4 degree grid, GH10 + GH12 (as TMI_4x4_2012)
-const TMIversion = "modern_180x90x33_GH11_GH12"   # 2x2 degree grid, GH11 + GH12
+const TMIversion = "modern_90x45x33_GH10_GH12"   # 4x4 degree grid, GH10 + GH12 (as TMI_4x4_2012)
+#const TMIversion = "modern_180x90x33_GH11_GH12"   # 2x2 degree grid, GH11 + GH12
 const plotprefix = TMIversion == "modern_90x45x33_GH10_GH12" ? "TMI_4x4_2012" : "TMI_2x2_GH11_GH12"
+# choose the time-stepping algorithm of step_response (plots go to plots/ or plots_qndf/)
+const alg = :exp      # matrix exponential (expv)
+#const alg = :qndf    # QNDF stiff solver, from the OrdinaryDiffEqBDF extension
+
 const t_today = 2022                             # calendar year, goal: reproduce Jenkins, do not update
 
 # vintages: calendar years (CE) between which the water left the surface; each interval is 500 years
@@ -46,14 +51,14 @@ longnamelabel = Dict(v => longname[v] * " " * string(t) * " CE" for (v, t) in vi
 depths = 2000:500:4000            # m
 lims = vcat(collect(0:5:50), 100) # contour levels of percent of water in the vintage
 
-plotdir = joinpath(@__DIR__, "plots")
+plotdir = joinpath(@__DIR__, alg == :exp ? "plots" : "plots_" * string(alg))
 mkpath(plotdir)
 
 # --- calculation: one step response gives every vintage -----------------------------
 # the lag of a calendar year t is t_today - t, so the lags needed are the interval edges
 edges = sort(unique(t_today .- [t for (_, (t0, tf)) in vintages for t in (t0, tf) if isfinite(t)]))
-println("Step response at lags (yr) ", edges)
-D = step_response(TMIversion, edges; region = :GLOBAL)
+println("Step response at lags (yr) ", edges, " with alg = ", alg)
+D = step_response(TMIversion, edges; region = :GLOBAL, alg = alg)
 
 # steady state, needed for the oldest vintage (t0 = -Inf)
 A, Alu, γ, TMIfile, L, B = TMI.config(TMIversion; compute_lu = true)
