@@ -131,6 +131,21 @@ Setup: `modern_90x45x33_GH10_GH12`, region `:GLOBAL`, 100 log-spaced capture tim
 
 The first two rows are from an earlier version of the code and no longer exist in it; they are kept for comparison. The current version has a slightly worse median error but a better 95th percentile and a much smaller maximum. It also gives exactly zero at the surface and mixed layer, where the earlier correction was undefined (0/0). With the current version the mean age at the compared points is 351.2 years against 350.5 years from `TMI.meanage`.
 
+# Optional stiff solver: `alg = :qndf`
+
+`step_response` (and so `impulse_response`) takes `alg = :exp` (default, the matrix exponential above) or `alg = :qndf`, the adaptive QNDF stiff solver. QNDF is an optional extension; load it first:
+
+```julia
+using TMItransient
+using OrdinaryDiffEqBDF   # or: using OrdinaryDiffEq
+
+D = step_response(TMIversion, τ_capture; region = :NATL, alg = :qndf)
+```
+
+`τ_sim` is not used with `:qndf`, because the solver chooses its own steps. The system is linear, so the extension passes the exact Jacobian to the solver. Without it, the stiff solvers return exploding solutions on this problem.
+
+For NATL, `:qndf` agrees with `:exp` to about 1e-6 through 100 years. The difference is 4e-4 at 1000 years and 0.03 at 4000 years, which is the size of the late-time uncertainty of the `expv` solution described above. This gives an independent check of the late-time errors.
+
 # Package setup
 
 This package was setup with PkgTemplates.jl. 

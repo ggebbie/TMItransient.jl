@@ -3,6 +3,7 @@ using Test
 using TMItransient
 using TMI 
 using Statistics
+using OrdinaryDiffEqBDF   # loads the TMItransientODE extension (alg = :qndf)
 #using Statistics
 # using ExponentialUtilities
 # using LinearAlgebra
@@ -315,5 +316,30 @@ using Statistics
         @test_throws ArgumentError vintage_distribution(D, -Inf, 2024; tmodern = tmodern)  # needs xf
     end
 
+
+    @testset "alg = :qndf (OrdinaryDiffEq extension)" begin
+        @test Base.get_extension(TMItransient, :TMItransientODE) !== nothing
+
+        τ_capture = [0.0, 0.1, 0.5, 1.0]
+        D_exp  = step_response(TMIversion, τ_capture; region = :NATL)
+        D_qndf = step_response(TMIversion, τ_capture; region = :NATL, alg = :qndf)
+
+        @test D_qndf.times == D_exp.times
+        wet = D_exp.γ.wet
+        for k in eachindex(τ_capture)
+            a = D_exp.tracer[k][wet]
+            b = D_qndf.tracer[k][wet]
+            # solvers agree to within the QNDF tolerance
+            @test maximum(abs.(a .- b)) < 1e-3 * max(1.0, maximum(a))
+        end
+
+        # diagnostic variant
+        t, g_exp  = step_response(c -> mean(c.tracer[c.γ.wet]), TMIversion, τ_capture; region = :NATL)
+        t, g_qndf = step_response(c -> mean(c.tracer[c.γ.wet]), TMIversion, τ_capture; region = :NATL, alg = :qndf)
+        @test g_qndf ≈ g_exp rtol = 1e-3 atol = 1e-6
+
+        # unknown algorithms give an informative error
+        @test_throws ErrorException step_response(TMIversion, τ_capture; alg = :not_an_alg)
+    end
 end
 

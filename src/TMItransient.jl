@@ -164,15 +164,19 @@ calculate the response to "turning on" some region
 # Optional
 - τ_sim: manually-calibrated simulation time grid for TMI.
 - region: sets important boundary condition, TMI provides a list
+- alg: time-stepping algorithm. `:exp` (default) uses the matrix exponential
+  (`ExponentialUtilities.expv`). `:qndf` uses the QNDF stiff solver and needs the
+  optional extension: run `using OrdinaryDiffEqBDF` (or `using OrdinaryDiffEq`) first. `τ_sim` is only used by `:exp`.
 
 Returns an `EvolvingField` with the full field saved at each `τ_capture`.
 """
 function step_response(TMIversion,
                        τ_capture;
                        τ_sim = exp.(range(log(1.0), log(4001.0); length = 100)) .- 1.0,
-                       region=:GLOBAL)
+                       region=:GLOBAL,
+                       alg=:exp)
 
-    xf, xv, i_interior, dx_dict, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, nothing)
+    xf, xv, i_interior, dx_dict, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, nothing, alg)
     return _evolving_field(xf, xv, i_interior, dx_dict, tcap)
 end
 
@@ -195,7 +199,7 @@ function _evolving_field(xf, xv, i_interior, dx_dict, tcap)
 end
 
 """
-    function step_response(func, TMIversion, τ_capture; τ_sim, region)
+    function step_response(func, TMIversion, τ_capture; τ_sim, region, alg)
 
 Same as `step_response`, but a diagnostic `func(c::TMI.Field)` is run on the
 full field `c` at each `τ_capture` time and only its output is saved (the
@@ -213,15 +217,16 @@ function step_response(func::Function,
                        TMIversion,
                        τ_capture;
                        τ_sim = exp.(range(log(1.0), log(4001.0); length = 100)) .- 1.0,
-                       region=:GLOBAL)
+                       region=:GLOBAL,
+                       alg=:exp)
 
-    _, _, _, out, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, func)
+    _, _, _, out, tcap = _step_response(TMIversion, τ_capture, τ_sim, region, func, alg)
     return tcap, [out[t] for t in tcap]
 end
 
 # Shared solver. If `func` is nothing, returns the interior anomalies dx(t) (Dict by time);
 # otherwise returns func(field(t)) (Dict by time).
-function _step_response(TMIversion, τ_capture, τ_sim, region, func)
+function _step_response(TMIversion, τ_capture, τ_sim, region, func, alg = :exp)
 
     #=     3. Steady-state shift: often the simplest
 
@@ -269,12 +274,31 @@ function _step_response(TMIversion, τ_capture, τ_sim, region, func)
     end
     post = isnothing(func) ? copy : dx -> func(to_field(dx))
 
-    out = simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 300, tol = 1e-6, post = post)
+    out = if alg == :exp
+        simulate_capture(L_interior, dx0, τ_sim, τ_capture; m = 300, tol = 1e-6, post = post)
+    else
+        simulate_capture_ode(Val(alg), L_interior, dx0, τ_capture; post = post)
+    end
 
     # capture times, in the same sorted/unique form used as keys of `out`
     tcap = sort!(unique(Float64.(τ_capture)))
 
     return xf, xv, i_interior, out, tcap
+end
+
+"""
+    simulate_capture_ode(Val(alg), A, v, τ_capture; post = copy)
+
+Solve `dw/dt = A w`, `w(0) = v`, with an ODE algorithm, saving `post(w)` at each
+`τ_capture` time in a `Dict` (same output as `simulate_capture`). Methods are
+provided by the `TMItransientODE` extension, which is loaded by `using OrdinaryDiffEqBDF`
+(`alg = :qndf`).
+"""
+function simulate_capture_ode end
+
+function simulate_capture_ode(::Val{alg}, args...; kwargs...) where alg
+    error("alg = :$alg is not available. Use alg = :exp, or run `using OrdinaryDiffEqBDF` ",
+          "to enable alg = :qndf.")
 end
 
 # `post(w)` is applied to the state at each capture time and its result is stored
