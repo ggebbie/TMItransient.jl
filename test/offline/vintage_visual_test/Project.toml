@@ -6,6 +6,6 @@ TMI = "582500f6-28c8-4d8f-aabe-b197735ec1d4"
 TMItransient = "ab8155c7-aa61-46aa-9e27-6244078cebd2"
 
 [sources]
-GeoPythonPlot = {rev = "julia1.12", url = "https://github.com/ggebbie/GeoPythonPlot.jl"}
+GeoPythonPlot = {rev = "main", url = "https://github.com/ggebbie/GeoPythonPlot.jl"}
 TMI = {rev = "main", url = "https://github.com/ggebbie/TMI.jl"}
 TMItransient = {path = "../../.."}
