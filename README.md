@@ -146,6 +146,41 @@ D = step_response(TMIversion, τ_capture; region = :NATL, alg = :qndf)
 
 For NATL, `:qndf` agrees with `:exp` to about 1e-6 through 100 years. The difference is 4e-4 at 1000 years and 0.03 at 4000 years, which is the size of the late-time uncertainty of the `expv` solution described above. This gives an independent check of the late-time errors.
 
+# Vintage planviews: visual test (offline)
+
+`test/offline/vintage_visual_test/` re-makes the vintage maps of Jenkins et al. (2024, Nature Geoscience) with `vintage_distribution` and plots them for comparison with the original figures (code adapted from `NobleGasRelic`). It is not part of `runtests.jl`. It has its own project (TMI, TMItransient, `GeoPythonPlot`, `DrWatson`, `OrdinaryDiffEqBDF`); run it from that directory:
+
+```
+julia --project=. vintage_visual_test.jl
+```
+
+**What it does.** One `step_response` (global source, no cached step-response file) is captured at the lags 0, 222, 722, 1222, 1722 and 2222 years, for the modern year 2022. Each vintage is a difference of the step response between two lags, from `vintage_distribution(D, t₀, tf; tmodern = 2022, xf = xf)`: Modern Warming (1800–2022 CE), Little Ice Age (1300–1800), Medieval Climate Anomaly (800–1300), Dark Ages Cold Period (300–800), Roman Warm Period (−200–300), and pre-Roman Warm Period (before −200, using the steady state `xf`). It writes planviews of the percent of water in each vintage at 2000, 2500, 3000, 3500 and 4000 m, 30 PNGs per run.
+
+**Toggles** (comment or uncomment one line each, near the top of the script):
+
+- `TMIversion`: `modern_90x45x33_GH10_GH12` (4°×4°, the default) or `modern_180x90x33_GH11_GH12` (2°×2°). The file prefix is `TMI_4x4_2012` or `TMI_2x2_GH11_GH12`.
+- `alg`: `:exp` (default) or `:qndf` (see above). `:exp` plots go to `plots/`, `:qndf` plots to `plots_qndf/`.
+
+`plots_NobleGasRelic/` holds the original figures (planviews at 3500 m only). For the 4×4 version the file names match, so the images can be compared side by side. PNG files are git-ignored.
+
+**Checks printed by the script.** The six vintages sum exactly to `xf - D(0)` (1 in the interior, 0 at the surface and mixed layer, which are at steady state from `t = 0`). The range of the fractions shows the numerical error of the step response:
+
+| TMI version | `alg` | minimum fraction | maximum fraction | `step_response` time |
+|---|---|---|---|---|
+| 4°×4° | `:exp` | −1.3e-3 | 1.0000 | not timed |
+| 4°×4° | `:qndf` | −9e-11 | 1.0000 | not timed |
+| 2°×2° | `:exp` | −1.8e-2 | 1.0000 | not timed |
+| 2°×2° | `:qndf` | −1.3e-10 | 1.0000 | 148 s |
+
+Negative fractions are unphysical. With `:exp` they are about 1e-3 on the 4×4 grid and 2e-2 on the 2×2 grid; `:qndf` removes them. A complete run of the script took about 3 minutes or less for the 4×4 grid.
+
+**Comparison with the original figures** (4×4, 3500 m, by eye): the large-scale patterns agree for all vintages that were compared (Modern Warming, Little Ice Age, pre-Roman Warm Period). The Pacific interior has low percentages that rise toward the Southern Ocean and the North Atlantic, and the contours sit in similar places. The 2×2 maps show the same patterns with more detail. `:qndf` and `:exp` give the same 4×4 maps: the Modern Warming image is pixel-identical and the other two differ in about 1% of pixels, which are shifts in contour lines. No numerical comparison with the original fields has been made.
+
+**Notes.**
+
+- `GeoPythonPlot` is not in the General registry. The project takes it from `ggebbie/GeoPythonPlot.jl` (rev `julia1.12`) through `[sources]`.
+- With the current matplotlib 3.11 and cartopy 0.25, the axes title set inside `planviewplot` is not drawn in the saved PNG, so the script adds the title to the figure and saves again. The colorbar uses `GeoPythonPlot`'s `seismic` colormap; the original figures used `inferno_r`.
+
 # Package setup
 
 This package was setup with PkgTemplates.jl. 
