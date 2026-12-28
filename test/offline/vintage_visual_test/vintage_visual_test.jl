@@ -58,7 +58,9 @@ mkpath(plotdir)
 # the lag of a calendar year t is t_today - t, so the lags needed are the interval edges
 edges = sort(unique(t_today .- [t for (_, (t0, tf)) in vintages for t in (t0, tf) if isfinite(t)]))
 println("Step response at lags (yr) ", edges, " with alg = ", alg)
-D = step_response(TMIversion, edges; region = :GLOBAL, alg = alg)
+t_step = @elapsed D = step_response(TMIversion, edges; region = :GLOBAL, alg = alg)
+println("step_response took ", round(t_step, digits = 1), " s (alg = ", alg, ", ", TMIversion,
+        "; includes compilation on the first call)")
 
 # steady state, needed for the oldest vintage (t0 = -Inf)
 A, Alu, γ, TMIfile, L, B = TMI.config(TMIversion; compute_lu = true)
