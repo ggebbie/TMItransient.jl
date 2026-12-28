@@ -91,11 +91,5 @@ for d in dict_list(params)
     tlabel = "Vintage: " * longnamelabel[v] * ", depth=" * string(depth) * "m"
     println(fname)
     percent = TMI.Field(100 .* g[v].tracer, g[v].γ, v, longnamelabel[v], "[%]")   # colorbar label
-    GeoPythonPlot.planviewplot(percent, depth, lims; titlelabel = tlabel, fname = fname, cenlon = -160.0)
-
-    # With the current matplotlib/cartopy the axes title set inside planviewplot is not drawn
-    # in the saved PNG, so add the title to the (still open) figure and save again.
-    fig = GeoPythonPlot.gcf()
-    fig.suptitle(tlabel, fontsize = 10)
-    fig.savefig(fname)
+    GeoPythonPlot.planviewplot(percent, depth, lims; titlelabel = tlabel, fname = fname, cenlon = -160.0, cmap = "inferno_r")
 end
